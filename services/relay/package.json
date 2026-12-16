@@ -1,6 +1,6 @@
 {
   "name": "@bbbbbapp/relay",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "private": false,
   "publishConfig": {
     "access": "public"
@@ -29,9 +29,9 @@
   },
   "dependencies": {
     "@apple/app-store-server-library": "^3.1.0",
-    "@bbbbbapp/protocol": "1.5.2"
+    "@bbbbbapp/protocol": "1.5.3"
   },
   "devDependencies": {
-    "@bbbbbapp/cli": "1.5.2"
+    "@bbbbbapp/cli": "1.5.3"
   }
 }

@@ -32,9 +32,26 @@ test("auto storage uses macOS Keychain without putting the Source URL in argumen
   });
   assert.deepEqual(stored, { kind: "keychain", description: "macOS Keychain" });
   assert.equal(commands[0]?.command, "/usr/bin/security");
-  assert.deepEqual(commands[0]?.args, ["add-generic-password", "-U", "-a", "owner", "-s", "bbbbb-http-source", "-w"]);
-  assert.equal(commands[0]?.args.includes(SOURCE_URL), false);
-  assert.equal(commands[0]?.input, `${SOURCE_URL}\n`);
+  // The credential goes to `security -i` on stdin, never argv, and is sent
+  // whole: the `-w` stdin prompt truncates values to 128 characters.
+  assert.deepEqual(commands[0]?.args, ["-i"]);
+  assert.equal(commands[0]?.input, `add-generic-password -U -a "owner" -s bbbbb-http-source -w "${SOURCE_URL}"\n`);
+});
+
+test("a Keychain value that cannot be quoted safely falls back to the owner-only file", async () => {
+  const root = await mkdtemp(join(tmpdir(), "bbbbb-http-source-store-"));
+  const commands: string[] = [];
+  const stored = await storeHttpSourceURL(SOURCE_URL, {
+    kind: "auto",
+    platform: "darwin",
+    environment: { USER: 'own"er', XDG_CONFIG_HOME: join(root, "config") },
+    runCommand: async (command) => {
+      commands.push(command);
+      return { exitCode: 0 };
+    },
+  });
+  assert.deepEqual(commands, []);
+  assert.equal(stored.kind, "file");
 });
 
 test("auto storage falls back to a regular owner-only file", async () => {

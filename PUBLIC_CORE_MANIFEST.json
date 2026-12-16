@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "treeSha256": "5e11b58046c299aadff92e7c231109ad5e72fd4d60c94fcce5fa176bd80850ae",
+  "treeSha256": "a0bc189f5a5997dafe54470fbc1e7f249464cb4b3f3646831c529a0c35428cc0",
   "files": [
     {
       "path": ".github/workflows/ci.yml",
@@ -112,11 +112,11 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "1ddd1b1e84e422abd71daf4c1394244dd5dbf6948eff3d10a5cb58d9c9f6c765"
+      "sha256": "781a78227d0b8b67709bed5b43b5538654a598f2f763d16280e3d68cfb88d9ba"
     },
     {
       "path": "package.json",
-      "sha256": "ff772dc6beaa3619ceee8162c133ea0ce48d700aa90fd6c3fc345c70a4a7bc1f"
+      "sha256": "2df692ae1cd0ae3ca3c6c488013c7d6e5fe95e32f6d85e17f1479b2c731e6a9c"
     },
     {
       "path": "packages/cli/LICENSE",
@@ -124,7 +124,7 @@
     },
     {
       "path": "packages/cli/package.json",
-      "sha256": "14fbccb21d91c34a745f59011c45be037c7bf5051ab181f9101c5ecc7e972f09"
+      "sha256": "272a2a1b1b574a213ccbe382344b85f8cb4d756b56e4e8788b01fbf8b15c1398"
     },
     {
       "path": "packages/cli/README.md",
@@ -140,11 +140,11 @@
     },
     {
       "path": "packages/cli/src/http-source-store.ts",
-      "sha256": "77a9d9ceff52bf1612b7a871c4313df2576214f9e810f1c897c98fc78fa80c31"
+      "sha256": "6265a2e69086e167a3d5f4a6dca5c4e32c18bea84283f33050e9bfdd942f2bab"
     },
     {
       "path": "packages/cli/src/index.ts",
-      "sha256": "7bd1046dcbd1fcfb6dde8ee2734fbe485a8ff12e6d5520d9180362447294eb4d"
+      "sha256": "0b7c780a55dfabaa9f5fa352557c369e406fb0fc00c6508529bef72b0347e0d3"
     },
     {
       "path": "packages/cli/src/setup-session-client.ts",
@@ -164,7 +164,7 @@
     },
     {
       "path": "packages/cli/test/http-source-store.test.ts",
-      "sha256": "e0fd542021f2c02f916a33064ae9febad7c6e596df936dad5e91cfb4b5dff908"
+      "sha256": "ab917194fac88286ae628546014f52ea7f75f70d7e58ab79a1d0297d0dba8c7d"
     },
     {
       "path": "packages/cli/test/setup.test.ts",
@@ -192,7 +192,7 @@
     },
     {
       "path": "packages/protocol/package.json",
-      "sha256": "d146da3311326d512787423c0842990548d5d465e611a920d7d7a83724e119d0"
+      "sha256": "1b69938363001f20cfcd9a808601e1062104b968b37eab31880cd7e4c67addc9"
     },
     {
       "path": "packages/protocol/README.md",
@@ -268,7 +268,7 @@
     },
     {
       "path": "release/version.json",
-      "sha256": "0c3d8abf41e48dd86fa0b5c0447ddc8ae19f664f47a0a092e18dd026b6ed6aa2"
+      "sha256": "411b985bbc3001fe818b0c1729e70e0e0343db63c706806ee83f243c87e4d56f"
     },
     {
       "path": "scripts/check-public-core.sh",
@@ -316,7 +316,7 @@
     },
     {
       "path": "scripts/setup-bootstrap.sh",
-      "sha256": "8ed4512dcb78e62f11243fb02721c1868fc47d1bc899b2f50626cdc18c4f098b"
+      "sha256": "9b69127a518fccf830d80f4a0373d95dd7317e88bad0440fd91f1f00b3f25d34"
     },
     {
       "path": "scripts/verify-public-core.mjs",
@@ -372,7 +372,7 @@
     },
     {
       "path": "services/relay/package.json",
-      "sha256": "0116d9f570b109eca833a6ec1d531498cc2c8eec778d283f5a16da5abc1a6d13"
+      "sha256": "a90269fed9e9fa78e928fbe4e5a727924a73cbe927e94c5d91f9843373509aa3"
     },
     {
       "path": "services/relay/README.md",

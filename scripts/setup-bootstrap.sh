@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-version=1.5.2
+version=1.5.3
 release_base="https://github.com/xxsang/bbbbb/releases/download/v$version"
 store=auto
 
@@ -20,8 +20,14 @@ case "$store" in auto|file|keychain|secret-service|manual) ;; *) usage ;; esac
 
 user_home=${BBBBB_USER_HOME:-"$HOME"}
 agent_name=
+# Prefer the agent that is actually running this script; fall back to which
+# agent directories exist only when no agent identifies itself. Otherwise a
+# Claude Code run on a machine that also has ~/.codex installs into Codex.
 if [ -n "${AGENTS_SKILLS_DIR:-}" ]; then
   skills_root=$AGENTS_SKILLS_DIR
+elif [ "${CLAUDECODE:-}" = 1 ]; then
+  skills_root="${CLAUDE_CONFIG_DIR:-$user_home/.claude}/skills"
+  agent_name=Claude
 elif [ -n "${CODEX_HOME:-}" ]; then
   skills_root="$CODEX_HOME/skills"
   agent_name=Codex
@@ -112,12 +118,15 @@ cp -R "$skill_source/." "$target_skill/" 2>/dev/null || skill_write_failure
 chmod 755 "$target_skill/scripts/send-http.sh" 2>/dev/null || skill_write_failure
 
 existing_source=no
+existing_from_environment=no
 source_file=${BBBBB_HTTP_SOURCE_FILE:-${XDG_CONFIG_HOME:-"$user_home/.config"}/bbbbb/http-source-url}
 if [ -n "${BBBBB_SOURCE_URL:-}" ]; then
   existing_source=yes
-elif [ "$os" = macos ] && [ -x /usr/bin/security ] && /usr/bin/security find-generic-password -a "${USER:-bbbbb}" -s bbbbb-http-source -w >/dev/null 2>&1; then
+  existing_from_environment=yes
+elif [ "$os" = macos ] && [ -x /usr/bin/security ] && [ -n "$(/usr/bin/security find-generic-password -a "${USER:-bbbbb}" -s bbbbb-http-source -w 2>/dev/null || true)" ]; then
+  # An item with an empty value (written by CLI 1.5.2 and earlier) is not a Source.
   existing_source=yes
-elif [ "$os" = linux ] && command -v secret-tool >/dev/null 2>&1 && secret-tool lookup application bbbbb source http >/dev/null 2>&1; then
+elif [ "$os" = linux ] && command -v secret-tool >/dev/null 2>&1 && [ -n "$(secret-tool lookup application bbbbb source http 2>/dev/null || true)" ]; then
   existing_source=yes
 elif [ ! -L "$source_file" ] && [ -f "$source_file" ]; then
   mode=$(stat -f %Lp "$source_file" 2>/dev/null || stat -c %a "$source_file" 2>/dev/null || true)
@@ -125,12 +134,23 @@ elif [ ! -L "$source_file" ] && [ -f "$source_file" ]; then
 fi
 
 if [ "$existing_source" = yes ]; then
-  if "$target_skill/scripts/send-http.sh" --category activity --label Test --work 'Setup test' --message 'bbbbb HTTP alerts are ready on this computer.'; then
+  test_status=0
+  "$target_skill/scripts/send-http.sh" --category activity --label Test --work 'Setup test' --message 'bbbbb HTTP alerts are ready on this computer.' || test_status=$?
+  if [ "$test_status" -eq 0 ]; then
     printf '%s\n' 'Existing approved HTTP Source reused. HTTP alerts are ready.'
     exit 0
   fi
-  printf '%s\n' 'An existing HTTP Source was found, but its setup test was not accepted. Check outbound HTTPS access or replace that Source in bbbbb, then retry. No new Source was created.' >&2
-  exit 1
+  # curl exit 22 means the relay answered with an HTTP error: the stored Source
+  # was removed in bbbbb or was saved incompletely by CLI 1.5.2 and earlier
+  # (empty or truncated Keychain value). Pairing a replacement overwrites the
+  # stored credential. Any other failure is connectivity, so stop instead of
+  # creating a duplicate Source. An environment-provided URL cannot be
+  # overwritten from here.
+  if [ "$test_status" -ne 22 ] || [ "$existing_from_environment" = yes ]; then
+    printf '%s\n' 'An existing HTTP Source was found, but its setup test was not accepted. Check outbound HTTPS access or replace that Source in bbbbb, then retry. No new Source was created.' >&2
+    exit 1
+  fi
+  printf '%s\n' 'The saved HTTP Source was rejected by bbbbb. Pairing a replacement now; remove the old Source in bbbbb afterwards.'
 fi
 
 printf '%s\n' 'Step 2 · Approve its code'

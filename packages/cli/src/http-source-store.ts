@@ -125,14 +125,20 @@ const runSecretCommand: SecretCommandRunner = (command, args, input) => new Prom
 async function tryCommand(
   command: string,
   args: readonly string[],
-  sourceURL: string,
+  input: string,
   runner: SecretCommandRunner,
 ): Promise<boolean> {
   try {
-    return (await runner(command, args, `${sourceURL}\n`)).exitCode === 0;
+    return (await runner(command, args, input)).exitCode === 0;
   } catch {
     return false;
   }
+}
+
+function keychainAddCommand(account: string, sourceURL: string): string | null {
+  const safe = /^[^"\\\r\n]+$/u;
+  if (!safe.test(account) || !safe.test(sourceURL)) return null;
+  return `add-generic-password -U -a "${account}" -s bbbbb-http-source -w "${sourceURL}"\n`;
 }
 
 export async function storeHttpSourceURL(
@@ -150,12 +156,15 @@ export async function storeHttpSourceURL(
 
   if (requested === "keychain" || (requested === "auto" && platform === "darwin")) {
     const account = environment.USER ?? "bbbbb";
-    if (await tryCommand(
-      "/usr/bin/security",
-      ["add-generic-password", "-U", "-a", account, "-s", "bbbbb-http-source", "-w"],
-      sourceURL,
-      runner,
-    )) {
+    // `security add-generic-password -w` with the value omitted prompts for it
+    // on stdin, but that prompt reads at most 128 characters (and asks twice,
+    // storing an empty value on mismatch while still exiting 0). Source URLs are
+    // longer, so the value was silently truncated. Instead, send the whole
+    // command to `security -i` on stdin: the full value is stored and it never
+    // appears in argv. Both values are validated to contain no quote,
+    // backslash, or line break, so double-quoting is safe.
+    const command = keychainAddCommand(account, sourceURL);
+    if (command !== null && await tryCommand("/usr/bin/security", ["-i"], command, runner)) {
       return { kind: "keychain", description: "macOS Keychain" };
     }
     if (requested === "keychain") throw new Error("Unable to save the HTTP Source credential in macOS Keychain.");
@@ -165,7 +174,7 @@ export async function storeHttpSourceURL(
     if (await tryCommand(
       "secret-tool",
       ["store", "--label=bbbbb HTTP Source", "application", "bbbbb", "source", "http"],
-      sourceURL,
+      `${sourceURL}\n`,
       runner,
     )) {
       return { kind: "secret-service", description: "Secret Service" };

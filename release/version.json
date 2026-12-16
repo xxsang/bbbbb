@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "product": "bbbbb",
-  "productVersion": "1.5.2",
+  "productVersion": "1.5.3",
   "components": {
     "protocol": {
-      "packageVersion": "1.5.2",
+      "packageVersion": "1.5.3",
       "wireVersion": 2
     },
     "cli": {
-      "packageVersion": "1.5.2"
+      "packageVersion": "1.5.3"
     },
     "relay": {
-      "packageVersion": "1.5.2"
+      "packageVersion": "1.5.3"
     }
   },
   "ios": {
