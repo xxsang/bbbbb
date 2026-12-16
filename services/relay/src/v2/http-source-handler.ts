@@ -128,6 +128,21 @@ export function createV2HttpSourceHandler(deps: V2HttpSourceHandlerDependencies)
     return inbox && deps.equal(await deps.hash(presented), inbox.readCredentialHash) ? inbox : null;
   };
 
+  const checkSubmissionBurst = async (inboxId: string, now: number): Promise<Response | null> => {
+    const windowStart = Math.floor(now / 60_000) * 60_000;
+    const policy = await policyFor(inboxId);
+    return await deps.store.incrementRateLimit(`submission:${inboxId}`, windowStart) > policy.burst
+      ? quotaResponse("burst", windowStart + 60_000, now) : null;
+  };
+  const checkCodeAttempts = async (request: Request, inboxId: string, now: number): Promise<Response | null> => {
+    const ipScope = await deps.hash(request.headers.get("cf-connecting-ip") ?? "unknown");
+    const windowStart = Math.floor(now / 60_000) * 60_000;
+    const ipCount = await deps.store.incrementRateLimit(`add-source-claim-ip:${ipScope}`, windowStart);
+    const inboxCount = await deps.store.incrementRateLimit(`add-source-claim-inbox:${inboxId}`, windowStart);
+    return ipCount > 12 || inboxCount > 12
+      ? json({ error: "rate_limited" }, 429, { "retry-after": String(Math.max(1, Math.ceil((windowStart + 60_000 - now) / 1_000))) }) : null;
+  };
+
   const acceptEvent = async (source: V2Source, input: HttpV2Input, eventId: string): Promise<Response> => {
     const inbox = await deps.store.getInbox(source.inboxId);
     if (!inbox) return json({ error: "source_unavailable" }, 404);
@@ -159,19 +174,20 @@ export function createV2HttpSourceHandler(deps: V2HttpSourceHandlerDependencies)
       deps.log({ event: "v2_event_failed", kind: "storage" });
       throw new Error("event storage failed");
     }
+    if (result.kind === "source_unavailable") return json({ error: "source_unavailable" }, 404);
     if (result.kind === "quota_exceeded") return quotaResponse(result.scope, result.retryAt, acceptedAt);
     if (result.kind === "inserted") deps.defer(deps.notify(source.inboxId).catch(() => deps.log({ event: "v2_apns_failed" })));
     deps.log({ event: "v2_event_accepted", duplicate: result.kind === "duplicate" });
     return json({ accepted: true, duplicate: result.kind === "duplicate", eventId }, 202);
   };
 
-  const acceptEnvelope = async (source: V2Source, value: unknown): Promise<Response> => {
-    const envelope = validateProtocolV2Envelope(value);
+  const acceptEnvelope = async (source: V2Source, envelope: ProtocolV2Envelope): Promise<Response> => {
     if (envelope.inboxId !== source.inboxId || envelope.sourceId !== source.sourceId) {
       return json({ error: "invalid_input" }, 400);
     }
     const acceptedAt = deps.now();
     const result = await deps.store.putEvent(source, envelope, acceptedAt, await policyFor(source.inboxId));
+    if (result.kind === "source_unavailable") return json({ error: "source_unavailable" }, 404);
     if (result.kind === "quota_exceeded") return quotaResponse(result.scope, result.retryAt, acceptedAt);
     if (result.kind === "inserted") deps.defer(deps.notify(source.inboxId).catch(() => deps.log({ event: "v2_apns_failed" })));
     deps.log({ event: "v2_event_accepted", duplicate: result.kind === "duplicate", sealedAtSource: true });
@@ -428,12 +444,19 @@ export function createV2HttpSourceHandler(deps: V2HttpSourceHandlerDependencies)
         if (sessionMatch[2] === "approve" && request.method === "POST") {
           const value = JSON.parse(await readBoundedBody(request, 2_048)) as Record<string, unknown>;
           const inboxId = typeof value.inboxId === "string" ? value.inboxId : "";
+          const sourceName = "sourceName" in value ? cleanName(value.sourceName) : session.sourceName;
+          if (!sourceName || Object.keys(value).some((key) => !["inboxId", "sourceName", "code", "claimSecret"].includes(key))) return json({ error: "invalid_request" }, 400);
           const code = typeof value.code === "string" ? value.code.replace(/\D/gu, "") : "";
           const claimMatches = typeof value.claimSecret === "string" && deps.equal(await deps.hash(value.claimSecret), session.claimSecretHash);
+          if (!await authorizedInbox(request, inboxId)) return json({ error: "unauthorized" }, 401);
+          if (!claimMatches) {
+            const limited = await checkCodeAttempts(request, inboxId, now);
+            if (limited) return limited;
+          }
           const codeMatches = code.length === 6 && `${code.slice(0, 3)}-${code.slice(3)}` === session.code;
-          if (!await authorizedInbox(request, inboxId) || (!claimMatches && !codeMatches)) return json({ error: "unauthorized" }, 401);
+          if (!claimMatches && !codeMatches) return json({ error: "unauthorized" }, 401);
           const sourceId = secret(deps.randomBytes(18));
-          if (!await deps.store.approveSession(session.sessionId, inboxId, sourceId, now)) return json({ error: "invalid_state" }, 409);
+          if (!await deps.store.approveSession(session.sessionId, inboxId, sourceId, sourceName, now)) return json({ error: "invalid_state" }, 409);
           deps.log({ event: "v2_add_source_approved" });
           return new Response(null, {
             status: 204,
@@ -450,10 +473,12 @@ export function createV2HttpSourceHandler(deps: V2HttpSourceHandlerDependencies)
         const value = JSON.parse(await readBoundedBody(request, 2_048)) as Record<string, unknown>;
         const code = typeof value.code === "string" ? value.code.replace(/\D/gu, "") : "";
         if (code.length !== 6) return json({ error: "invalid_request" }, 400);
-        const session = await deps.store.getSessionByCode(`${code.slice(0, 3)}-${code.slice(3)}`);
-        if (!session || session.expiresAt <= now || session.state !== "awaiting_approval") return json({ error: "session_unavailable" }, 404);
         const inboxId = typeof value.inboxId === "string" ? value.inboxId : "";
         if (!await authorizedInbox(request, inboxId)) return json({ error: "unauthorized" }, 401);
+        const limited = await checkCodeAttempts(request, inboxId, now);
+        if (limited) return limited;
+        const session = await deps.store.getSessionByCode(`${code.slice(0, 3)}-${code.slice(3)}`);
+        if (!session || session.expiresAt <= now || session.state !== "awaiting_approval") return json({ error: "session_unavailable" }, 404);
         return json({ version: 2, sessionId: session.sessionId, sourceName: session.sourceName, method: session.method, trust: session.method === "cli" ? "This Source encrypts activity before sending it to your private inbox." : "This Source can send activity to your private inbox.", expiresAt: new Date(session.expiresAt).toISOString() });
       }
 
@@ -464,19 +489,20 @@ export function createV2HttpSourceHandler(deps: V2HttpSourceHandlerDependencies)
         if (!source || !credential || !deps.equal(await deps.hash(credential), source.credentialHash)) return json({ error: "unauthorized" }, 401);
         if (!source.enabled) return json({ error: "source_disabled" }, 403);
         if (request.method === "GET") return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
-        const windowStart = Math.floor(now / 60_000) * 60_000;
-        const policy = await policyFor(source.inboxId);
-        if (await deps.store.incrementRateLimit(`submission:${source.inboxId}`, windowStart) > policy.burst) {
-          return quotaResponse("burst", windowStart + 60_000, now);
-        }
+        const limited = await checkSubmissionBurst(source.inboxId, now);
+        if (limited) return limited;
         if (source.method === "cli") {
+          let envelope: ProtocolV2Envelope;
           try {
             const raw = await readBoundedBody(request, 24 * 1_024);
             if (request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") throw new TypeError("invalid content type");
-            return await acceptEnvelope(source, JSON.parse(raw));
+            envelope = validateProtocolV2Envelope(JSON.parse(raw));
           } catch (error) {
             return json({ error: error instanceof BodyTooLargeError ? "body_too_large" : "invalid_input" }, error instanceof BodyTooLargeError ? 413 : 400);
           }
+          // Only parsing/validation belongs in the 400 boundary. Storage and
+          // service failures must remain retryable with the same event identity.
+          return await acceptEnvelope(source, envelope);
         }
         let input: HttpV2Input;
         try { input = await inputBody(request); }
@@ -563,7 +589,12 @@ export function createV2HttpSourceHandler(deps: V2HttpSourceHandlerDependencies)
           return json({ version: 2, source: publicSource(updated!) });
         }
         if (!action && request.method === "DELETE") return (await deps.store.deleteSource(source.sourceId)) ? new Response(null, { status: 204 }) : json({ error: "source_unavailable" }, 404);
-        if (action === "test" && request.method === "POST") return acceptEvent(source, { category: "activity", label: "Test", work: "Setup test", message: "bbbbb can receive activity from this Source." }, deps.randomUUID());
+        if (action === "test" && request.method === "POST") {
+          if (!source.enabled) return json({ error: "source_disabled" }, 403);
+          const limited = await checkSubmissionBurst(inboxId, now);
+          if (limited) return limited;
+          return await acceptEvent(source, { category: "activity", label: "Test", work: "Setup test", message: "bbbbb can receive activity from this Source." }, deps.randomUUID());
+        }
         if (action === "credential" && request.method === "POST") {
           const credential = secret(deps.randomBytes(32));
           if (!await deps.store.replaceSourceCredential(source.sourceId, await deps.hash(credential), now)) return json({ error: "storage_unavailable" }, 503);

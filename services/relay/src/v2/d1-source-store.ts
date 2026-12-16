@@ -1,5 +1,5 @@
 import { validateProtocolV2Envelope, validateProtocolV2UsageSnapshot, type ProtocolV2Envelope, type ProtocolV2UsageSnapshot } from "@bbbbbapp/protocol";
-import { V2_DAY_MS, V2_ROLLING_WINDOW_MS, validateV2EntitlementOperation, validateV2VerifiedEntitlementClaim, type V2AddSourceSession, type V2EntitlementApplyResult, type V2EntitlementEnvironment, type V2EntitlementNotificationApplyResult, type V2EntitlementOperation, type V2EntitlementOperationResult, type V2EntitlementReconciliationResult, type V2EventPutResult, type V2Inbox, type V2Source, type V2SourceStore, type V2SourceTransferSession, type V2TierPolicy, type V2VerifiedEntitlementClaim } from "./source-store.js";
+import { V2_DAY_MS, V2_ROLLING_WINDOW_MS, v2TierPolicy, validateV2EntitlementOperation, validateV2VerifiedEntitlementClaim, type V2AddSourceSession, type V2EntitlementApplyResult, type V2EntitlementEnvironment, type V2EntitlementNotificationApplyResult, type V2EntitlementOperation, type V2EntitlementOperationResult, type V2EntitlementReconciliationResult, type V2EventPutResult, type V2Inbox, type V2Source, type V2SourceStore, type V2SourceTransferSession, type V2TierPolicy, type V2VerifiedEntitlementClaim } from "./source-store.js";
 
 interface InboxRow { inbox_id: string; public_key: string; read_credential_hash: string; created_at: number }
 interface SourceRow { source_id: string; inbox_id: string; name: string; method: "http" | "cli"; credential_hash: string; enabled: number; created_at: number; updated_at: number; last_success_at: number | null }
@@ -16,9 +16,17 @@ export interface V2D1QueryMetrics {
 
 export type V2D1MetricsObserver = (metrics: V2D1QueryMetrics) => void;
 
-export const V2_EVENT_ADMISSION_SQL = `INSERT OR IGNORE INTO v2_event_usage (inbox_id, event_id, source_id, accepted_at, envelope_json)
-  SELECT ?, ?, ?, ?, ?
-  WHERE COALESCE((SELECT rolling_count FROM v2_usage_totals WHERE inbox_id = ?), 0) < ?
+export const V2_EVENT_ADMISSION_SQL = `WITH live_tier AS (
+  SELECT EXISTS (SELECT 1 FROM v2_entitlement_bindings AS binding
+    JOIN v2_entitlements AS entitlement ON entitlement.entitlement_id = binding.entitlement_id
+    WHERE binding.inbox_id = ? AND entitlement.status = 'active' AND NOT EXISTS (
+      SELECT 1 FROM v2_entitlement_controls AS control WHERE control.inbox_id = binding.inbox_id
+        AND (control.expires_at IS NULL OR control.expires_at > ?))) AS plus
+)
+INSERT OR IGNORE INTO v2_event_usage (inbox_id, event_id, source_id, accepted_at, envelope_json, recovery_expires_at)
+  SELECT ?, ?, ?, ?, ?, ? + CASE WHEN plus THEN 2592000000 ELSE 604800000 END FROM live_tier
+  WHERE COALESCE((SELECT rolling_count FROM v2_usage_totals WHERE inbox_id = ?), 0) < MIN(?, CASE WHEN plus THEN 10000 ELSE 1000 END)
+    AND EXISTS (SELECT 1 FROM v2_sources WHERE source_id = ? AND inbox_id = ? AND enabled = 1 AND credential_hash = ? AND method = ?)
   RETURNING event_id`;
 
 export const V2_ENTITLEMENT_UPSERT_SQL = `INSERT INTO v2_entitlements (entitlement_id, product_id, environment, status, state_changed_at, verified_at)
@@ -106,8 +114,8 @@ export class D1V2SourceStore implements V2SourceStore {
     const row = await this.database.prepare("SELECT * FROM v2_add_source_sessions WHERE code = ? LIMIT 1").bind(code).first<SessionRow>();
     return row ? sessionFromRow(row) : null;
   }
-  async approveSession(sessionId: string, inboxId: string, sourceId: string, now: number): Promise<boolean> {
-    const result = await this.database.prepare("UPDATE v2_add_source_sessions SET inbox_id = ?, source_id = ?, state = 'approved' WHERE session_id = ? AND state = 'awaiting_approval' AND expires_at > ?").bind(inboxId, sourceId, sessionId, now).run();
+  async approveSession(sessionId: string, inboxId: string, sourceId: string, sourceName: string, now: number): Promise<boolean> {
+    const result = await this.database.prepare("UPDATE v2_add_source_sessions SET inbox_id = ?, source_id = ?, source_name = ?, state = 'approved' WHERE session_id = ? AND state = 'awaiting_approval' AND expires_at > ?").bind(inboxId, sourceId, sourceName, sessionId, now).run();
     return Number(result.meta.changes ?? 0) === 1;
   }
   async consumeSessionWithSource(sessionId: string, source: V2Source): Promise<boolean> {
@@ -156,10 +164,23 @@ export class D1V2SourceStore implements V2SourceStore {
     const result = await this.database.prepare("UPDATE v2_source_transfer_sessions SET state = 'cancelled' WHERE session_id = ? AND state = 'awaiting_approval'").bind(sessionId).run();
     return Number(result.meta.changes ?? 0) === 1;
   }
+  // Each sweep is bounded and indexed, including when no Inbox is accessed.
+  async cleanupExpiredEvents(now: number, maximumRows = 500): Promise<number> {
+    const expired = await this.database.prepare(`UPDATE v2_event_usage SET envelope_json = NULL
+      WHERE rowid IN (SELECT rowid FROM v2_event_usage WHERE envelope_json IS NOT NULL AND recovery_expires_at <= ?
+        ORDER BY recovery_expires_at LIMIT ?)`)
+      .bind(now, maximumRows).run();
+    const usage = await this.database.prepare(`DELETE FROM v2_event_usage WHERE rowid IN (
+      SELECT rowid FROM v2_event_usage WHERE accepted_at <= ? ORDER BY accepted_at LIMIT ?)`)
+      .bind(now - V2_ROLLING_WINDOW_MS, maximumRows).run();
+    this.recordMetrics("cleanup.expire_recovery", expired.meta);
+    this.recordMetrics("cleanup.expire_rolling_usage", usage.meta);
+    return Number(expired.meta.changes ?? 0) + Number(usage.meta.changes ?? 0);
+  }
   async cleanup(now: number): Promise<void> {
+    await this.cleanupExpiredEvents(now);
     await this.measuredRun("cleanup.add_source_sessions", this.database.prepare("DELETE FROM v2_add_source_sessions WHERE expires_at <= ? OR (state IN ('consumed', 'cancelled') AND created_at < ?)").bind(now, now - 60 * 60 * 1_000));
     await this.measuredRun("cleanup.source_transfer_sessions", this.database.prepare("DELETE FROM v2_source_transfer_sessions WHERE expires_at <= ? OR (state IN ('consumed', 'cancelled') AND created_at < ?)").bind(now, now - 60 * 60 * 1_000));
-    await this.measuredRun("cleanup.event_usage", this.database.prepare("DELETE FROM v2_event_usage WHERE accepted_at <= ?").bind(now - V2_ROLLING_WINDOW_MS));
     await this.measuredRun("cleanup.rate_limits", this.database.prepare("DELETE FROM v2_rate_limits WHERE window_start < ?").bind(now - 24 * 60 * 60 * 1_000));
     await this.measuredRun("cleanup.app_store_notifications_age", this.database.prepare("DELETE FROM v2_app_store_notifications WHERE received_at <= ?").bind(now - 180 * V2_DAY_MS));
     await this.measuredRun("cleanup.app_store_notifications_cap", this.database.prepare(`DELETE FROM v2_app_store_notifications WHERE notification_uuid IN (
@@ -208,30 +229,46 @@ export class D1V2SourceStore implements V2SourceStore {
   async putEvent(source: V2Source, envelopeValue: ProtocolV2Envelope, acceptedAt: number, policy: V2TierPolicy): Promise<V2EventPutResult> {
     const envelope = validateProtocolV2Envelope(envelopeValue);
     if (envelope.inboxId !== source.inboxId || envelope.sourceId !== source.sourceId) throw new TypeError("envelope authority mismatch");
-    await this.measuredRun("admission.expire_rolling_usage", this.database.prepare("DELETE FROM v2_event_usage WHERE accepted_at <= ?").bind(acceptedAt - V2_ROLLING_WINDOW_MS));
-    const admission = await this.measuredAll<{ event_id: string }>("admission.insert_and_count", this.database.prepare(V2_EVENT_ADMISSION_SQL)
-      .bind(
-        source.inboxId, envelope.eventId, source.sourceId, acceptedAt, JSON.stringify(envelope),
-        source.inboxId, policy.rolling30Days,
-      ));
+    await this.measuredRun("admission.expire_rolling_usage", this.database.prepare("DELETE FROM v2_event_usage WHERE inbox_id = ? AND accepted_at <= ?").bind(source.inboxId, acceptedAt - V2_ROLLING_WINDOW_MS));
+    const admissionStatement = this.database.prepare(V2_EVENT_ADMISSION_SQL).bind(
+      source.inboxId, acceptedAt,
+      source.inboxId, envelope.eventId, source.sourceId, acceptedAt, JSON.stringify(envelope), acceptedAt,
+      source.inboxId, policy.rolling30Days, source.sourceId, source.inboxId, source.credentialHash, source.method,
+    );
+    // Tier, authority, quota, and retention must see the same serialized state.
+    const results = await this.database.batch<{ event_id: string }>([
+      admissionStatement, ...this.retentionForCurrentTier(source.inboxId, acceptedAt),
+    ]);
+    const admission = results[0]!;
+    this.recordMetrics("admission.insert_and_count", admission.meta);
+    this.recordMetrics("admission.retention_deadline", results[1]!.meta);
+    this.recordMetrics("admission.retention_cap", results[2]!.meta);
     const inserted = admission.results[0];
     if (inserted?.event_id === envelope.eventId) {
       await this.measuredRun("admission.update_source", this.database.prepare("UPDATE v2_sources SET last_success_at = ?, updated_at = ? WHERE source_id = ?").bind(acceptedAt, acceptedAt, source.sourceId));
-      await this.trimRetained(source.inboxId, acceptedAt, policy);
       return { kind: "inserted" };
     }
+    const liveSource = await this.getSource(source.sourceId);
+    if (!liveSource || !liveSource.enabled || liveSource.inboxId !== source.inboxId || liveSource.credentialHash !== source.credentialHash || liveSource.method !== source.method) return { kind: "source_unavailable" };
     const duplicate = await this.database.prepare("SELECT event_id FROM v2_event_usage WHERE inbox_id = ? AND event_id = ? LIMIT 1").bind(source.inboxId, envelope.eventId).first();
     if (duplicate) return { kind: "duplicate" };
     const usage = await this.usageRow(source.inboxId);
-    if (usage.rolling_count >= policy.rolling30Days && usage.oldest_accepted_at !== null) {
+    const currentLimit = v2TierPolicy(await this.getEntitlementTier(source.inboxId, acceptedAt)).rolling30Days;
+    if (usage.rolling_count >= Math.min(policy.rolling30Days, currentLimit) && usage.oldest_accepted_at !== null) {
       return { kind: "quota_exceeded", scope: "rolling_30_days", retryAt: usage.oldest_accepted_at + V2_ROLLING_WINDOW_MS };
     }
     throw new Error("event admission failed without a duplicate or rolling quota result");
   }
   async listEvents(inboxId: string, now: number, policy: V2TierPolicy): Promise<ProtocolV2Envelope[]> {
     await this.cleanup(now);
-    await this.trimRetained(inboxId, now, policy);
-    const rows = await this.measuredAll<EventRow>("recovery.list_retained", this.database.prepare("SELECT event_id, envelope_json FROM v2_event_usage WHERE inbox_id = ? AND envelope_json IS NOT NULL ORDER BY accepted_at DESC, event_id DESC LIMIT ?").bind(inboxId, policy.recoveryMaximumEvents));
+    const results = await this.database.batch<EventRow>([
+      ...this.retentionForCurrentTier(inboxId, now),
+      this.database.prepare("SELECT event_id, envelope_json FROM v2_event_usage WHERE inbox_id = ? AND envelope_json IS NOT NULL ORDER BY accepted_at DESC, event_id DESC LIMIT ?").bind(inboxId, policy.recoveryMaximumEvents),
+    ]);
+    this.recordMetrics("retention.shorten_deadline", results[0]!.meta);
+    this.recordMetrics("retention.expire_and_cap", results[1]!.meta);
+    const rows = results[2]!;
+    this.recordMetrics("recovery.list_retained", rows.meta);
     const events: ProtocolV2Envelope[] = [];
     for (const row of rows.results.reverse()) {
       try { events.push(validateProtocolV2Envelope(JSON.parse(row.envelope_json))); }
@@ -241,6 +278,7 @@ export class D1V2SourceStore implements V2SourceStore {
   }
   async getUsage(inboxId: string, now: number, policy: V2TierPolicy): Promise<ProtocolV2UsageSnapshot> {
     await this.cleanup(now);
+    await this.database.prepare("DELETE FROM v2_event_usage WHERE inbox_id = ? AND accepted_at <= ?").bind(inboxId, now - V2_ROLLING_WINDOW_MS).run();
     const usage = await this.usageRow(inboxId);
     return validateProtocolV2UsageSnapshot({
       version: 2,
@@ -261,14 +299,54 @@ export class D1V2SourceStore implements V2SourceStore {
       .bind(inboxId, inboxId));
     return result.results[0] ?? { rolling_count: 0, oldest_accepted_at: null };
   }
-  private async trimRetained(inboxId: string, now: number, policy: V2TierPolicy): Promise<void> {
-    const retentionStart = now - policy.recoveryMaximumAgeDays * V2_DAY_MS;
-    await this.measuredRun("retention.expire_envelopes", this.database.prepare("UPDATE v2_event_usage SET envelope_json = NULL WHERE inbox_id = ? AND envelope_json IS NOT NULL AND accepted_at <= ?")
-      .bind(inboxId, retentionStart));
-    await this.measuredRun("retention.cap_envelopes", this.database.prepare(`UPDATE v2_event_usage SET envelope_json = NULL WHERE inbox_id = ? AND event_id IN (
-      SELECT event_id FROM v2_event_usage WHERE inbox_id = ? AND envelope_json IS NOT NULL
-      ORDER BY accepted_at DESC, event_id DESC LIMIT -1 OFFSET ?
-    )`).bind(inboxId, inboxId, policy.recoveryMaximumEvents));
+  private retentionForCurrentTier(inboxId: string, now: number): D1PreparedStatement[] {
+    const plus = `EXISTS (SELECT 1 FROM v2_entitlement_bindings AS binding
+      JOIN v2_entitlements AS entitlement ON entitlement.entitlement_id = binding.entitlement_id
+      WHERE binding.inbox_id = ? AND entitlement.status = 'active' AND NOT EXISTS (
+        SELECT 1 FROM v2_entitlement_controls AS control WHERE control.inbox_id = binding.inbox_id
+          AND (control.expires_at IS NULL OR control.expires_at > ?)))`;
+    return [
+      this.database.prepare(`WITH policy AS (SELECT CASE WHEN ${plus} THEN ? ELSE ? END AS duration)
+        UPDATE v2_event_usage SET recovery_expires_at = accepted_at + (SELECT duration FROM policy)
+        WHERE inbox_id = ? AND envelope_json IS NOT NULL AND recovery_expires_at > accepted_at + (SELECT duration FROM policy)`)
+        .bind(inboxId, now, 30 * V2_DAY_MS, 7 * V2_DAY_MS, inboxId),
+      this.database.prepare(`UPDATE v2_event_usage SET envelope_json = NULL WHERE inbox_id = ? AND envelope_json IS NOT NULL AND (
+        recovery_expires_at <= ? OR event_id IN (SELECT event_id FROM v2_event_usage
+          WHERE inbox_id = ? AND envelope_json IS NOT NULL ORDER BY accepted_at DESC, event_id DESC
+          LIMIT -1 OFFSET CASE WHEN ${plus} THEN 500 ELSE 100 END))`)
+        .bind(inboxId, now, inboxId, inboxId, now),
+    ];
+  }
+  private retentionForDepartingBinding(claim: V2VerifiedEntitlementClaim, destinationInboxId: string | null): D1PreparedStatement[] {
+    const targets = `SELECT binding.inbox_id FROM v2_entitlement_bindings AS binding
+      JOIN v2_entitlements AS entitlement ON entitlement.entitlement_id = binding.entitlement_id
+      WHERE binding.entitlement_id = ? AND binding.inbox_id <> ? AND entitlement.product_id = ?
+        AND entitlement.environment = ? AND entitlement.status = ? AND entitlement.state_changed_at = ?`;
+    const values = [claim.entitlementId, destinationInboxId ?? "", claim.productId, claim.environment, claim.status, claim.stateChangedAt];
+    return [
+      this.database.prepare(`UPDATE v2_event_usage SET recovery_expires_at = MIN(recovery_expires_at, accepted_at + ?)
+        WHERE inbox_id IN (${targets}) AND envelope_json IS NOT NULL AND recovery_expires_at > accepted_at + 604800000`).bind(7 * V2_DAY_MS, ...values),
+      this.database.prepare(`UPDATE v2_event_usage AS usage SET envelope_json = NULL WHERE inbox_id IN (${targets}) AND envelope_json IS NOT NULL AND (
+        recovery_expires_at <= ? OR event_id IN (SELECT event_id FROM v2_event_usage AS retained
+          WHERE retained.inbox_id = usage.inbox_id AND envelope_json IS NOT NULL
+          ORDER BY accepted_at DESC, event_id DESC LIMIT -1 OFFSET 100))`).bind(...values, claim.verifiedAt),
+    ];
+  }
+  private retentionForRestoreTarget(claim: V2VerifiedEntitlementClaim): D1PreparedStatement[] {
+    // The live restore target may differ from one read before another restore committed.
+    // An unbound destination is Free, so cap it before restoring the binding.
+    const targets = `SELECT target.inbox_id FROM v2_entitlement_restore_targets AS target
+      WHERE target.entitlement_id = ? AND NOT EXISTS (SELECT 1 FROM v2_entitlement_bindings AS binding
+        JOIN v2_entitlements AS entitlement ON entitlement.entitlement_id = binding.entitlement_id
+        WHERE binding.inbox_id = target.inbox_id AND entitlement.status = 'active')`;
+    return [
+      this.database.prepare(`UPDATE v2_event_usage SET recovery_expires_at = MIN(recovery_expires_at, accepted_at + ?)
+        WHERE inbox_id IN (${targets}) AND envelope_json IS NOT NULL AND recovery_expires_at > accepted_at + 604800000`).bind(7 * V2_DAY_MS, claim.entitlementId),
+      this.database.prepare(`UPDATE v2_event_usage AS usage SET envelope_json = NULL WHERE inbox_id IN (${targets}) AND envelope_json IS NOT NULL AND (
+        recovery_expires_at <= ? OR event_id IN (SELECT event_id FROM v2_event_usage AS retained
+          WHERE retained.inbox_id = usage.inbox_id AND envelope_json IS NOT NULL
+          ORDER BY accepted_at DESC, event_id DESC LIMIT -1 OFFSET 100))`).bind(claim.entitlementId, claim.verifiedAt),
+    ];
   }
   async applyEntitlement(claim: V2VerifiedEntitlementClaim, inboxId: string | null): Promise<V2EntitlementApplyResult> {
     claim = validateV2VerifiedEntitlementClaim(claim);
@@ -280,8 +358,11 @@ export class D1V2SourceStore implements V2SourceStore {
     const currentBinding = await this.database.prepare("SELECT inbox_id FROM v2_entitlement_bindings WHERE entitlement_id = ? LIMIT 1")
       .bind(claim.entitlementId).first<{ inbox_id: string }>();
     const idempotent = previous?.status === claim.status && previous.state_changed_at === claim.stateChangedAt && (claim.status === "revoked" || currentBinding?.inbox_id === inboxId);
-    const statements = [this.database.prepare(V2_ENTITLEMENT_UPSERT_SQL)
-      .bind(claim.entitlementId, claim.productId, claim.environment, claim.status, claim.stateChangedAt, claim.verifiedAt)];
+    const affectedInboxes = [...new Set([inboxId, currentBinding?.inbox_id].filter((id): id is string => typeof id === "string"))];
+    const statements = affectedInboxes.flatMap((id) => this.retentionForCurrentTier(id, claim.verifiedAt));
+    statements.push(this.database.prepare(V2_ENTITLEMENT_UPSERT_SQL)
+      .bind(claim.entitlementId, claim.productId, claim.environment, claim.status, claim.stateChangedAt, claim.verifiedAt));
+    statements.push(...this.retentionForDepartingBinding(claim, inboxId));
     if (claim.status === "revoked") statements.push(this.database.prepare(V2_ENTITLEMENT_DELETE_BINDINGS_SQL)
       .bind(claim.entitlementId, "", claim.entitlementId, claim.productId, claim.environment, claim.status, claim.stateChangedAt));
     if (claim.status === "active" && inboxId !== null) {
@@ -292,9 +373,11 @@ export class D1V2SourceStore implements V2SourceStore {
       statements.push(this.database.prepare(V2_ENTITLEMENT_INSERT_BINDING_SQL)
         .bind(claim.entitlementId, inboxId, claim.verifiedAt, claim.entitlementId, claim.productId, claim.environment, claim.stateChangedAt));
     }
+    const bindingIndex = statements.length - 1;
+    statements.push(...affectedInboxes.flatMap((id) => this.retentionForCurrentTier(id, claim.verifiedAt)));
     const results = await this.database.batch(statements);
     if (!results.every((result) => result.success)) throw new Error("entitlement persistence failed");
-    if (claim.status === "active" && Number(results.at(-1)?.meta.changes ?? 0) !== 1) {
+    if (claim.status === "active" && Number(results[bindingIndex]?.meta.changes ?? 0) !== 1) {
       return await this.getInbox(inboxId!) ? "stale" : "inbox_unavailable";
     }
     return idempotent ? "idempotent" : "applied";
@@ -324,19 +407,27 @@ export class D1V2SourceStore implements V2SourceStore {
     );
     const idempotent = previous?.product_id === claim.productId && previous.environment === claim.environment &&
       previous.status === claim.status && previous.state_changed_at === claim.stateChangedAt;
+    const retentionTargets = await this.database.prepare(`SELECT inbox_id FROM v2_entitlement_bindings WHERE entitlement_id = ?
+      UNION SELECT inbox_id FROM v2_entitlement_restore_targets WHERE entitlement_id = ?`)
+      .bind(claim.entitlementId, claim.entitlementId).all<{ inbox_id: string }>();
     const statements = [
       this.database.prepare("INSERT OR IGNORE INTO v2_app_store_notifications (notification_uuid, notification_type, received_at, state_changed_at) VALUES (?, ?, ?, ?)")
         .bind(notificationUUID, notificationType, receivedAt, claim.stateChangedAt),
       this.database.prepare(V2_ENTITLEMENT_UPSERT_SQL)
         .bind(claim.entitlementId, claim.productId, claim.environment, claim.status, claim.stateChangedAt, claim.verifiedAt),
     ];
+    if (claim.status === "revoked") statements.push(...this.retentionForDepartingBinding(claim, null));
+    else statements.push(...this.retentionForRestoreTarget(claim));
     if (claim.status === "revoked") statements.push(this.database.prepare(V2_ENTITLEMENT_DELETE_BINDINGS_SQL)
       .bind(claim.entitlementId, "", claim.entitlementId, claim.productId, claim.environment, claim.status, claim.stateChangedAt));
     else statements.push(this.database.prepare(V2_ENTITLEMENT_RESTORE_BINDING_SQL)
       .bind(claim.verifiedAt, claim.entitlementId, claim.productId, claim.environment, claim.stateChangedAt));
+    const priorRetention = retentionTargets.results.flatMap(({ inbox_id }) => this.retentionForCurrentTier(inbox_id, claim.verifiedAt));
+    statements.unshift(...priorRetention);
+    statements.push(...retentionTargets.results.flatMap(({ inbox_id }) => this.retentionForCurrentTier(inbox_id, claim.verifiedAt)));
     const results = await this.database.batch(statements);
     if (!results.every((result) => result.success)) throw new Error("entitlement notification persistence failed");
-    if (Number(results[0]?.meta.changes ?? 0) !== 1) return "idempotent";
+    if (Number(results[priorRetention.length]?.meta.changes ?? 0) !== 1) return "idempotent";
     return stale ? "stale" : idempotent ? "idempotent" : "applied";
   }
   async reconcileEntitlement(claim: V2VerifiedEntitlementClaim): Promise<V2EntitlementReconciliationResult> {
@@ -352,12 +443,19 @@ export class D1V2SourceStore implements V2SourceStore {
     const idempotent = previous?.status === claim.status && previous.state_changed_at === claim.stateChangedAt && (
       claim.status === "revoked" || currentBinding === null || currentBinding === undefined || currentBinding.inbox_id === currentBinding.target_inbox_id
     );
+    const retentionTargets = await this.database.prepare(`SELECT inbox_id FROM v2_entitlement_bindings WHERE entitlement_id = ?
+      UNION SELECT inbox_id FROM v2_entitlement_restore_targets WHERE entitlement_id = ?`)
+      .bind(claim.entitlementId, claim.entitlementId).all<{ inbox_id: string }>();
     const statements = [this.database.prepare(V2_ENTITLEMENT_UPSERT_SQL)
       .bind(claim.entitlementId, claim.productId, claim.environment, claim.status, claim.stateChangedAt, claim.verifiedAt)];
+    if (claim.status === "revoked") statements.push(...this.retentionForDepartingBinding(claim, null));
+    else statements.push(...this.retentionForRestoreTarget(claim));
     if (claim.status === "revoked") statements.push(this.database.prepare(V2_ENTITLEMENT_DELETE_BINDINGS_SQL)
       .bind(claim.entitlementId, "", claim.entitlementId, claim.productId, claim.environment, claim.status, claim.stateChangedAt));
     else statements.push(this.database.prepare(V2_ENTITLEMENT_RESTORE_BINDING_SQL)
       .bind(claim.verifiedAt, claim.entitlementId, claim.productId, claim.environment, claim.stateChangedAt));
+    statements.unshift(...retentionTargets.results.flatMap(({ inbox_id }) => this.retentionForCurrentTier(inbox_id, claim.verifiedAt)));
+    statements.push(...retentionTargets.results.flatMap(({ inbox_id }) => this.retentionForCurrentTier(inbox_id, claim.verifiedAt)));
     const results = await this.database.batch(statements);
     if (!results.every((result) => result.success)) throw new Error("entitlement reconciliation persistence failed");
     return idempotent ? "idempotent" : "applied";
@@ -375,29 +473,35 @@ export class D1V2SourceStore implements V2SourceStore {
   }
   async applyEntitlementOperation(operationValue: V2EntitlementOperation): Promise<V2EntitlementOperationResult> {
     const operation = validateV2EntitlementOperation(operationValue);
-    const duplicate = await this.database.prepare(`SELECT action, environment, target_fingerprint, actor_fingerprint, reason_code, occurred_at, expires_at
-      FROM v2_entitlement_operation_audit WHERE operation_id = ? LIMIT 1`).bind(operation.operationId).first<{
-        action: string; environment: string; target_fingerprint: string; actor_fingerprint: string; reason_code: string; occurred_at: number; expires_at: number | null;
-      }>();
-    if (duplicate) return duplicate.action === operation.action && duplicate.environment === operation.environment &&
-      duplicate.target_fingerprint === operation.targetFingerprint && duplicate.actor_fingerprint === operation.actorFingerprint &&
-      duplicate.reason_code === operation.reasonCode && duplicate.occurred_at === operation.occurredAt && duplicate.expires_at === operation.expiresAt
-      ? "idempotent" : "idempotency_conflict";
+    const duplicateResult = async (): Promise<V2EntitlementOperationResult | null> => {
+      const duplicate = await this.database.prepare(`SELECT action, environment, target_fingerprint, actor_fingerprint, reason_code, expires_at
+        FROM v2_entitlement_operation_audit WHERE operation_id = ? LIMIT 1`).bind(operation.operationId).first<{
+          action: string; environment: string; target_fingerprint: string; actor_fingerprint: string; reason_code: string; expires_at: number | null;
+        }>();
+      if (!duplicate) return null;
+      return duplicate.action === operation.action && duplicate.environment === operation.environment &&
+        duplicate.target_fingerprint === operation.targetFingerprint && duplicate.actor_fingerprint === operation.actorFingerprint &&
+        duplicate.reason_code === operation.reasonCode && duplicate.expires_at === operation.expiresAt
+        ? "idempotent" : "idempotency_conflict";
+    };
+    const duplicate = await duplicateResult();
+    if (duplicate) return duplicate;
+    if (operation.expiresAt !== null && (operation.expiresAt <= operation.occurredAt || operation.expiresAt > operation.occurredAt + 30 * V2_DAY_MS)) return "invalid_request";
     const binding = await this.database.prepare(`SELECT entitlement.entitlement_id, entitlement.environment
       FROM v2_entitlement_bindings AS binding
       INNER JOIN v2_entitlements AS entitlement ON entitlement.entitlement_id = binding.entitlement_id
       WHERE binding.inbox_id = ? LIMIT 1`).bind(operation.inboxId).first<{ entitlement_id: string; environment: string }>();
     const control = await this.database.prepare("SELECT environment FROM v2_entitlement_controls WHERE inbox_id = ? LIMIT 1").bind(operation.inboxId).first<{ environment: string }>();
     if (operation.action === "suspend") {
-      if (!binding) return "target_unavailable";
-      if (binding.environment !== operation.environment) return "environment_mismatch";
+      if (!binding) return await duplicateResult() ?? "target_unavailable";
+      if (binding.environment !== operation.environment) return await duplicateResult() ?? "environment_mismatch";
     } else if (operation.action === "resume") {
-      if (!control) return "target_unavailable";
-      if (control.environment !== operation.environment) return "environment_mismatch";
+      if (!control) return await duplicateResult() ?? "target_unavailable";
+      if (control.environment !== operation.environment) return await duplicateResult() ?? "environment_mismatch";
     } else {
       if (operation.environment !== "sandbox") throw new TypeError("sandbox reset requires the Sandbox environment");
-      if (!binding) return "target_unavailable";
-      if (binding.environment !== "sandbox") return "environment_mismatch";
+      if (!binding) return await duplicateResult() ?? "target_unavailable";
+      if (binding.environment !== "sandbox") return await duplicateResult() ?? "environment_mismatch";
     }
     const statements: D1PreparedStatement[] = [];
     if (operation.action === "suspend") statements.push(this.database.prepare(`INSERT INTO v2_entitlement_controls
@@ -415,13 +519,39 @@ export class D1V2SourceStore implements V2SourceStore {
       statements.push(this.database.prepare("DELETE FROM v2_entitlement_controls WHERE inbox_id = ? AND environment = 'sandbox'")
         .bind(operation.inboxId));
     }
-    statements.push(this.database.prepare(`INSERT INTO v2_entitlement_operation_audit
+    statements.unshift(...this.retentionForCurrentTier(operation.inboxId, operation.occurredAt));
+    statements.push(...this.retentionForCurrentTier(operation.inboxId, operation.occurredAt));
+    // The unique audit insert owns the operation. Concurrent retries roll back
+    // the entire batch before any side effect, then read its original result.
+    const targetAvailable = operation.action === "resume"
+      ? "EXISTS (SELECT 1 FROM v2_entitlement_controls WHERE inbox_id = ? AND environment = ?)"
+      : `EXISTS (SELECT 1 FROM v2_entitlement_bindings AS binding
+          JOIN v2_entitlements AS entitlement ON entitlement.entitlement_id = binding.entitlement_id
+          WHERE binding.inbox_id = ? AND entitlement.environment = ?${operation.action === "sandbox_reset" ? " AND binding.entitlement_id = ?" : ""})`;
+    // A changed target violates the audit's NOT NULL constraint and rolls back
+    // the batch before a control can be applied to a different environment.
+    statements.unshift(this.database.prepare(`INSERT INTO v2_entitlement_operation_audit
       (operation_id, action, environment, target_fingerprint, actor_fingerprint, reason_code, occurred_at, expires_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(operation.operationId, operation.action, operation.environment, operation.targetFingerprint, operation.actorFingerprint, operation.reasonCode, operation.occurredAt, operation.expiresAt));
-    const results = await this.database.batch(statements);
-    if (!results.every((result) => result.success)) throw new Error("entitlement operation persistence failed");
-    return "applied";
+      VALUES (?, CASE WHEN ${targetAvailable} THEN ? ELSE NULL END, ?, ?, ?, ?, ?, ?)`)
+      .bind(operation.operationId, operation.inboxId, operation.environment,
+        ...(operation.action === "sandbox_reset" ? [binding!.entitlement_id] : []),
+        operation.action, operation.environment, operation.targetFingerprint, operation.actorFingerprint, operation.reasonCode, operation.occurredAt, operation.expiresAt));
+    try {
+      const results = await this.database.batch(statements);
+      if (!results.every((result) => result.success)) throw new Error("entitlement operation persistence failed");
+      return "applied";
+    } catch (error) {
+      const racedDuplicate = await duplicateResult();
+      if (racedDuplicate) return racedDuplicate;
+      const currentTarget = operation.action === "resume"
+        ? await this.database.prepare("SELECT environment FROM v2_entitlement_controls WHERE inbox_id = ?").bind(operation.inboxId).first<{ environment: string }>()
+        : await this.database.prepare(`SELECT entitlement.environment FROM v2_entitlement_bindings AS binding
+            JOIN v2_entitlements AS entitlement ON entitlement.entitlement_id = binding.entitlement_id WHERE binding.inbox_id = ?`)
+            .bind(operation.inboxId).first<{ environment: string }>();
+      if (!currentTarget) return "target_unavailable";
+      if (currentTarget.environment !== operation.environment) return "environment_mismatch";
+      throw error;
+    }
   }
   async getEntitlementTier(inboxId: string, now = Date.now()): Promise<"free" | "plus"> {
     const active = await this.database.prepare(`SELECT 1 FROM v2_entitlement_bindings AS binding
@@ -433,8 +563,7 @@ export class D1V2SourceStore implements V2SourceStore {
     return active ? "plus" : "free";
   }
   async incrementRateLimit(scope: string, windowStart: number): Promise<number> {
-    await this.database.prepare("INSERT INTO v2_rate_limits (scope, window_start, count) VALUES (?, ?, 1) ON CONFLICT(scope, window_start) DO UPDATE SET count = count + 1").bind(scope, windowStart).run();
-    const row = await this.database.prepare("SELECT count FROM v2_rate_limits WHERE scope = ? AND window_start = ?").bind(scope, windowStart).first<{ count: number }>();
+    const row = await this.database.prepare("INSERT INTO v2_rate_limits (scope, window_start, count) VALUES (?, ?, 1) ON CONFLICT(scope, window_start) DO UPDATE SET count = count + 1 RETURNING count").bind(scope, windowStart).first<{ count: number }>();
     return row?.count ?? 1;
   }
 }

@@ -32,6 +32,7 @@ export class WorkersAppStoreServerAPIClient extends AppStoreServerAPIClient {
     const request: RequestInit = {
       method,
       headers,
+      signal: AbortSignal.timeout(15_000),
       ...(requestBody === undefined ? {} : { body: requestBody as BodyInit }),
     };
     return globalThis.fetch(`${this.workerAPIOrigin}${path}?${parsedQueryParameters}`, request) as unknown as Promise<NodeFetchResponse>;

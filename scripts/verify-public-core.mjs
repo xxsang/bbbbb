@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { validateConceptContracts, validateMarkdownLinksAndAnchors, validateRetiredTerms, validateShellExamples } from "./documentation-contracts.mjs";
+import { validateVersionContract } from "./release/version-contract.mjs";
 
 const root = resolve(process.argv[2] ?? "");
 if (!process.argv[2]) throw new Error("usage: verify-public-core.mjs <export-directory>");
@@ -14,7 +15,7 @@ const required = [
   "services/relay/migrations/0004_v2_http_sources.sql", "services/relay/migrations/0005_v2_cli_sources.sql",
   "services/relay/migrations/0006_v2_source_transfers.sql",
   "services/relay/migrations/0007_v13_inbox_usage.sql",
-  "services/relay/migrations/0008_v13_entitlements.sql", "services/relay/migrations/0009_v13_app_store_notifications.sql", "services/relay/migrations/0010_v13_remove_daily_quota.sql", "services/relay/migrations/0011_v13_entitlement_operations.sql", "services/relay/migrations/0012_v13_app_store_reconciliation_state.sql",
+  "services/relay/migrations/0008_v13_entitlements.sql", "services/relay/migrations/0009_v13_app_store_notifications.sql", "services/relay/migrations/0010_v13_remove_daily_quota.sql", "services/relay/migrations/0011_v13_entitlement_operations.sql", "services/relay/migrations/0012_v13_app_store_reconciliation_state.sql", "services/relay/migrations/0013_v152_recovery_expiry.sql",
   "skills/bbbbb-notify/SKILL.md", "skills/bbbbb-notify/agents/openai.yaml", "skills/bbbbb-notify/scripts/send-http.sh", "scripts/documentation-contracts.mjs", "scripts/install-bbbbb-notify-skill.sh", "scripts/public-credential-scan.mjs", "docs/guides/API.md",
   "docs/guides/INSTALLING.md", "docs/guides/INTEGRATIONS.md", "docs/guides/MACOS.md", "docs/guides/LINUX.md",
   "docs/guides/WINDOWS.md", "docs/guides/HTTP_SOURCES.md", "docs/guides/CLI_SOURCES.md", "docs/guides/SELF_HOSTING.md", "docs/guides/UPGRADING.md",
@@ -63,6 +64,7 @@ for (const pattern of [
   /private monorepo|public-core export|App Review/iu,
 ]) if (pattern.test(publicText)) throw new Error(`non-public or pre-release framing matched ${pattern}`);
 const read = (path) => readFile(join(root, path), "utf8");
+const version = validateVersionContract(JSON.parse(await read("release/version.json")));
 const publicMarkdown = ["README.md", ...paths.filter((value) => value.startsWith("docs/guides/") && value.endsWith(".md")), ...paths.filter((value) => value.startsWith("docs/launch/") && value.endsWith(".md"))];
 await validateMarkdownLinksAndAnchors(root, publicMarkdown);
 await validateShellExamples(root, ["README.md", "docs/guides/HTTP_SOURCES.md", "docs/guides/CLI_SOURCES.md"]);
@@ -116,7 +118,7 @@ for (const path of ["README.md", "docs/guides/INSTALLING.md", "docs/guides/CLI_S
 }
 const setupBootstrap = await read("scripts/setup-bootstrap.sh");
 for (const required of [
-  'version=1.3.0',
+  `version=${version.components.cli.packageVersion}`,
   'release_base="https://github.com/xxsang/bbbbb/releases/download/v$version"',
   'BBBBB_SETUP_HTTP_SUPPRESS_STEP_HEADING=1 "$helper" setup-http --name "$source_name" --store "$store" --qr-size large',
 ]) if (!setupBootstrap.includes(required)) throw new Error(`public setup bootstrap contract missing: ${required}`);
@@ -149,8 +151,7 @@ try {
 } finally {
   await rm(skillInstallRoot, { recursive: true, force: true });
 }
-const version = JSON.parse(await read("release/version.json"));
-if (version.productVersion !== "1.3.0" || version.components?.protocol?.wireVersion !== 2) throw new Error("public product version contract is not V1.3 protocol 2");
+if (version.components.protocol.wireVersion !== 2) throw new Error("public product version contract must use protocol 2");
 const license = await read("LICENSE");
 if (!license.startsWith("                                 Apache License\n                           Version 2.0, January 2004\n")) throw new Error("canonical Apache-2.0 license missing");
 for (const path of ["packages/protocol/LICENSE", "packages/cli/LICENSE", "services/relay/LICENSE"]) if ((await read(path)) !== license) throw new Error(`license mismatch: ${path}`);

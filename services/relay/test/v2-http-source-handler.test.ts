@@ -223,6 +223,7 @@ test("operator entitlement controls are authenticated, audited, and Sandbox-rese
   assert.deepEqual(await reset.json(), { version: 1, result: "applied" });
   assert.equal(await value.store.getEntitlementTier(inboxId), "free");
   assert.equal(value.store.entitlementOperationAudit.size, 1);
+  value.setNow(Date.parse("2026-07-19T08:00:01Z"));
   assert.deepEqual(await (await value.request(path, init("operator_key_that_is_long_enough_0001"))).json(), { version: 1, result: "idempotent" });
   const conflict = await value.request(path, init("operator_key_that_is_long_enough_0001", JSON.stringify({
     version: 1, action: "sandbox_reset", environment: "sandbox", inboxId, reason: "different_reason",
@@ -343,6 +344,32 @@ test("five-minute session claims, approves, and issues one hash-only HTTP Source
   assert.equal(value.logs.some((entry) => JSON.stringify(entry).includes(credential)), false);
   const second = await value.request(`/v2/add-source/sessions/${created.session.sessionId}`, { headers: { authorization: `Bearer ${created.session.setupSecret}` } });
   assert.deepEqual(await second.json(), { version: 2, state: "consumed", expiresAt: "2026-07-19T08:05:00.000Z" });
+});
+
+test("iPhone approval can revise the requested Source name before credential collection", async () => {
+  const value = await harness();
+  const sessionResponse = await value.request("/v2/add-source/sessions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sourceName: "Agent proposal" }),
+  });
+  const session = await sessionResponse.json() as { sessionId: string; setupSecret: string; claimURL: string };
+  const claimSecret = new URL(session.claimURL).searchParams.get("secret");
+  assert.ok(claimSecret);
+
+  const approval = await value.request(`/v2/add-source/sessions/${session.sessionId}/approve`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${readCredential}`, "content-type": "application/json" },
+    body: JSON.stringify({ inboxId, sourceName: "Personal Mac", claimSecret }),
+  });
+  assert.equal(approval.status, 204);
+  assert.equal(value.store.sessions.get(session.sessionId)?.sourceName, "Personal Mac");
+
+  const handoff = await value.request(`/v2/add-source/sessions/${session.sessionId}`, {
+    headers: { authorization: `Bearer ${session.setupSecret}` },
+  });
+  assert.equal(handoff.status, 200);
+  assert.equal((await handoff.json() as { source: { name: string } }).source.name, "Personal Mac");
 });
 
 test("approval reveals only one pending Source ID and concurrent collection creates one Source", async () => {
@@ -556,11 +583,12 @@ test("CLI Source approval issues one write-only public-key profile and accepts o
 test("encrypted history paginates the complete Plus allowance with bounded cursors", async () => {
   const value = await harness("plus");
   const acceptedAt = Date.parse("2026-07-19T07:00:00Z");
-  const entries = new Map<string, { envelope: ProtocolV2Envelope; acceptedAt: number }>();
+  const entries = new Map<string, { envelope: ProtocolV2Envelope; acceptedAt: number; recoveryExpiresAt: number }>();
   for (let index = 0; index < 120; index += 1) {
     const eventId = `018f6f18-7f2f-7d3d-a932-${index.toString(16).padStart(12, "0")}`;
     entries.set(eventId, {
       acceptedAt: acceptedAt + index,
+      recoveryExpiresAt: acceptedAt + 30 * 86_400_000,
       envelope: {
         version: 2,
         eventId,
@@ -780,6 +808,25 @@ test("empty, JSON, and form submissions seal canonical events and duplicate retr
   for (const plaintext of ["Review release", "Build app", "Tests failed", "MacBook builds"]) assert.equal(stored.includes(plaintext), false);
 });
 
+test("CLI storage failures stay retryable without exposing event content", async () => {
+  const value = await harness();
+  const created = await createCliSource(value);
+  const envelope = await sealProtocolV2Event({
+    version: 2, eventId: randomUUID(), sourceId: created.profile.sourceId,
+    source: created.profile.source, sourceMethod: "cli", category: "activity",
+    occurredAt: "2026-07-19T08:00:00.000Z", message: "private retry fixture",
+  }, inboxId, created.profile.inboxPublicKey);
+  value.store.putEvent = async () => { throw new Error("private storage exception"); };
+  const response = await value.request(`/v2/sources/${created.profile.sourceId}/events`, {
+    method: "POST", headers: { authorization: `Bearer ${created.profile.writeCredential}`, "content-type": "application/json" },
+    body: JSON.stringify(envelope),
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "temporarily_unavailable" });
+  assert.equal(JSON.stringify(value.logs).includes("private"), false);
+  assert.equal(value.notifications.length, 0);
+});
+
 test("HTTP Source sealing and storage failures stay retryable and secret-safe", async () => {
   const sealing = await harness();
   const sealingSource = await createSource(sealing);
@@ -887,5 +934,89 @@ test("expired sessions, invalid fields, oversized bodies, and disabled Sources u
     const serialized = JSON.stringify(log);
     assert.equal(serialized.includes("spoof"), false);
     assert.equal(serialized.includes("xxxxx"), false);
+  }
+});
+
+test("Add Source code claims authenticate before lookup and share a bounded budget with code approval", async () => {
+  const value = await harness();
+  const created = await (await value.request("/v2/add-source/sessions", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sourceName: "Claim audit" }),
+  })).json() as { sessionId: string; code: string; claimURL: string };
+  let lookups = 0;
+  const lookup = value.store.getSessionByCode.bind(value.store);
+  value.store.getSessionByCode = async (code) => { lookups += 1; return lookup(code); };
+  const claim = (code: string, authorization?: string) => value.request("/v2/add-source/claims", {
+    method: "POST", headers: { "content-type": "application/json", ...(authorization ? { authorization } : {}) },
+    body: JSON.stringify({ inboxId, code }),
+  });
+  assert.equal((await claim(created.code)).status, 401);
+  assert.equal((await claim("000000")).status, 401);
+  assert.equal(lookups, 0);
+  const auth = `Bearer ${readCredential}`;
+  const wrongCode = created.code === "999-999" ? "888888" : "999999";
+  for (let index = 0; index < 11; index++) assert.equal((await claim(wrongCode, auth)).status, 404);
+  assert.equal((await claim(created.code, auth)).status, 200);
+  assert.equal((await claim(created.code, auth)).status, 429);
+  const approve = (proof: Record<string, string>) => value.request(`/v2/add-source/sessions/${created.sessionId}/approve`, {
+    method: "POST", headers: { authorization: auth, "content-type": "application/json" }, body: JSON.stringify({ inboxId, ...proof }),
+  });
+  assert.equal((await approve({ code: created.code })).status, 429);
+  // The independent high-entropy QR proof is not a six-digit guessing attempt.
+  assert.equal((await approve({ claimSecret: new URL(created.claimURL).searchParams.get("secret")! })).status, 204);
+});
+
+test("Add Source code limits cover multiple IPs for one Inbox and reset next minute", async () => {
+  const value = await harness();
+  const session = await (await value.request("/v2/add-source/sessions", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sourceName: "Claim audit" }),
+  })).json() as { code: string };
+  const request = (ip: string) => value.request("/v2/add-source/claims", {
+    method: "POST", headers: { authorization: `Bearer ${readCredential}`, "content-type": "application/json", "cf-connecting-ip": ip },
+    body: JSON.stringify({ inboxId, code: session.code }),
+  });
+  for (let index = 0; index < 12; index++) assert.equal((await request(`192.0.2.${index + 1}`)).status, 200);
+  assert.equal((await request("192.0.2.100")).status, 429);
+  value.setNow(Date.parse("2026-07-19T08:01:00Z"));
+  assert.equal((await request("192.0.2.100")).status, 200);
+  value.setNow(Date.parse("2026-07-19T08:05:00Z"));
+  assert.equal((await request("192.0.2.100")).status, 404);
+});
+
+test("owner test events and Source submissions share the Inbox burst ceiling", async () => {
+  const value = await harness();
+  const created = await createSource(value);
+  const testPath = `/v2/inboxes/${inboxId}/sources/${created.source.sourceId}/test`;
+  const testRequest = () => value.request(testPath, { method: "POST", headers: { authorization: `Bearer ${readCredential}` } });
+  for (let index = 0; index < 19; index++) assert.equal((await testRequest()).status, 202);
+  const sourceURL = new URL(created.sourceURL);
+  assert.equal((await value.request(sourceURL.pathname + sourceURL.search, { method: "POST" })).status, 202);
+  const rejected = await testRequest();
+  assert.equal(rejected.status, 429);
+  assert.equal((await rejected.json() as { scope: string }).scope, "burst");
+  assert.equal(value.store.usage.get(inboxId)?.size, 20);
+  value.setNow(Date.parse("2026-07-19T08:01:00Z"));
+  assert.equal((await testRequest()).status, 202);
+});
+
+test("a request paused after authorization cannot admit an event after Source revocation", async () => {
+  for (const action of ["delete", "disable", "rotate"] as const) {
+    const value = await harness();
+    const created = await createSource(value);
+    let release!: () => void;
+    let reachedAdmission!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const reached = new Promise<void>((resolve) => { reachedAdmission = resolve; });
+    const put = value.store.putEvent.bind(value.store);
+    value.store.putEvent = async (...args) => { reachedAdmission(); await gate; return put(...args); };
+    const sourceURL = new URL(created.sourceURL);
+    const pending = value.request(sourceURL.pathname + sourceURL.search, { method: "POST" });
+    await reached;
+    if (action === "delete") await value.store.deleteSource(created.source.sourceId);
+    if (action === "disable") await value.store.updateSourceEnabled(created.source.sourceId, false, Date.parse("2026-07-19T08:00:00Z"));
+    if (action === "rotate") await value.store.replaceSourceCredential(created.source.sourceId, "new_hash", Date.parse("2026-07-19T08:00:00Z"));
+    release();
+    assert.equal((await pending).status, 404, action);
+    assert.equal(value.store.usage.get(inboxId)?.size ?? 0, 0, action);
+    assert.equal(value.notifications.length, 0, action);
   }
 });

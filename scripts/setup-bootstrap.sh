@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-version=1.3.0
+version=1.5.2
 release_base="https://github.com/xxsang/bbbbb/releases/download/v$version"
 store=auto
 

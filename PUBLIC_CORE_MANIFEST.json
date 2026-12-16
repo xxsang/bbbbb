@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "treeSha256": "5919f054a82c47c8493e22c1c0273218bf3c14039c9c5960b31f338ea67b23e7",
+  "treeSha256": "5e11b58046c299aadff92e7c231109ad5e72fd4d60c94fcce5fa176bd80850ae",
   "files": [
     {
       "path": ".github/workflows/ci.yml",
@@ -24,7 +24,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "e1da7b495d67f90839aa0dcd4d1dbb394d3744f212d495505baa280e7ea8605e"
+      "sha256": "b853825f35dd893e8c1d58b04522e749b3a7640a8da693fa02732f144077babf"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -44,7 +44,7 @@
     },
     {
       "path": "docs/guides/API.md",
-      "sha256": "286ab996257cc2e37c2c1ecf1ccf23a8ab3b183f21cba9a6f126aa1af43b07a5"
+      "sha256": "c162130304c1c9c5133766e26f2ce89eec5d961f676160a105f999656ed4ada5"
     },
     {
       "path": "docs/guides/CLI_SOURCES.md",
@@ -72,7 +72,7 @@
     },
     {
       "path": "docs/guides/SELF_HOSTING.md",
-      "sha256": "e5eeb50bde8d69bce74e19c03e8c317a9acb423a775939b8bc24c9b2b93586b6"
+      "sha256": "7b41caa4621bde6e3e27c93971e9a682d334c17d5a91884a6b76a089adec4ebd"
     },
     {
       "path": "docs/guides/UPGRADING.md",
@@ -88,7 +88,7 @@
     },
     {
       "path": "docs/launch/OPERATIONS.md",
-      "sha256": "ce51c83a09c353e7977caf01715084a434bdfdd5bc5b67cec844f12147cefecf"
+      "sha256": "703b568cc4c3b2f89c6fa99f7e6f05a7300be442c2c27b1c13aeb7d8f662a025"
     },
     {
       "path": "docs/launch/TRUST.md",
@@ -96,7 +96,7 @@
     },
     {
       "path": "docs/launch/VERSIONING.md",
-      "sha256": "5a759e342ca21dee4ef4abe718bfb7eb289fa644441d98c17b6ee39193b77d16"
+      "sha256": "c38a20ea0e7985ba000a17a615d13188e29e2141f802fc4bde061db9a9de578b"
     },
     {
       "path": "examples/coding-agent/completion-hook.sh",
@@ -112,11 +112,11 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "39c89fb6be6d97eb11cdd7bd2bfc3a3b3d1d801b16d6ee273b3bb7d105d14c3d"
+      "sha256": "1ddd1b1e84e422abd71daf4c1394244dd5dbf6948eff3d10a5cb58d9c9f6c765"
     },
     {
       "path": "package.json",
-      "sha256": "d4d70fe048ac2a374c0c6f317dd2d113b798cb223a1afc5fc3813adf34c79a8f"
+      "sha256": "ff772dc6beaa3619ceee8162c133ea0ce48d700aa90fd6c3fc345c70a4a7bc1f"
     },
     {
       "path": "packages/cli/LICENSE",
@@ -124,7 +124,7 @@
     },
     {
       "path": "packages/cli/package.json",
-      "sha256": "8efbeae544ea6607686840f87becb844b811c53d0ed02ede8485119dbda8d28e"
+      "sha256": "14fbccb21d91c34a745f59011c45be037c7bf5051ab181f9101c5ecc7e972f09"
     },
     {
       "path": "packages/cli/README.md",
@@ -132,7 +132,7 @@
     },
     {
       "path": "packages/cli/src/cli-source-setup.ts",
-      "sha256": "4f7c0ccd1ea2bd3ab38ca3410227e0d56325eadd6c7f1e46cb10713039e317ef"
+      "sha256": "bbd80697c0784a3964b14479c147943718e5118635e00bfb92dd7830b5c0028f"
     },
     {
       "path": "packages/cli/src/http-source-setup.ts",
@@ -144,7 +144,7 @@
     },
     {
       "path": "packages/cli/src/index.ts",
-      "sha256": "85ea97e4d00c60f8dea2bfe58a320e8c3612228a3473d47a10aea7e5f9dc6517"
+      "sha256": "7bd1046dcbd1fcfb6dde8ee2734fbe485a8ff12e6d5520d9180362447294eb4d"
     },
     {
       "path": "packages/cli/src/setup-session-client.ts",
@@ -168,7 +168,7 @@
     },
     {
       "path": "packages/cli/test/setup.test.ts",
-      "sha256": "861fd0d6100bde37a874a32d8e643f00960a73816c58ad03229facd19d0ee4fa"
+      "sha256": "93fc53c8946cc6a3807ca5b7b5bd7da9f0467e154440a76a5f45681dbea15e4a"
     },
     {
       "path": "packages/cli/test/source-profile.test.ts",
@@ -176,7 +176,7 @@
     },
     {
       "path": "packages/cli/test/v2-commands.test.ts",
-      "sha256": "49071bab28e55f975c1176225ee80e6f6e099a37a29f4d6f914a83dbf1aa3021"
+      "sha256": "8e60684f06fe90d278bceeaef3252bff7bbcde7e276ec17722ae560c5839958a"
     },
     {
       "path": "packages/cli/tsconfig.json",
@@ -192,7 +192,7 @@
     },
     {
       "path": "packages/protocol/package.json",
-      "sha256": "e3495fa64a6ed4c1fb0effd15ba29327f4c1d19ae4d9a9f7ebaf2ae57777064c"
+      "sha256": "d146da3311326d512787423c0842990548d5d465e611a920d7d7a83724e119d0"
     },
     {
       "path": "packages/protocol/README.md",
@@ -268,7 +268,7 @@
     },
     {
       "path": "release/version.json",
-      "sha256": "7211e47cec8d1d72af79c25e610a05e0c08f48d2885527f3527afd853435b642"
+      "sha256": "0c3d8abf41e48dd86fa0b5c0447ddc8ae19f664f47a0a092e18dd026b6ed6aa2"
     },
     {
       "path": "scripts/check-public-core.sh",
@@ -304,7 +304,7 @@
     },
     {
       "path": "scripts/release/validate-npm-pack.mjs",
-      "sha256": "ab4eb618f7907869723025ec63cf6f64f872cdba8c8af9a5684f671363ed1cca"
+      "sha256": "b17acf3797204da736609ec0139880404878780ee20eebf8252aa7ab741699a5"
     },
     {
       "path": "scripts/release/version-contract.mjs",
@@ -316,11 +316,11 @@
     },
     {
       "path": "scripts/setup-bootstrap.sh",
-      "sha256": "0e435b3510f330f55392a70ad888dd3c7caeae2b603c2ce2712e3445af1b1545"
+      "sha256": "8ed4512dcb78e62f11243fb02721c1868fc47d1bc899b2f50626cdc18c4f098b"
     },
     {
       "path": "scripts/verify-public-core.mjs",
-      "sha256": "ed179698052196f277efb903e93725498d12732f22f714a68615733818fa52a3"
+      "sha256": "4166696f7ac09efcfcc6e5379039658abedb8e6c213a8caf53cf2d57696b0a2f"
     },
     {
       "path": "SECURITY.md",
@@ -367,12 +367,16 @@
       "sha256": "ddc6c5e53499540a8353ee806bdaddf026e514fcab22d2bd63a9961c25191db3"
     },
     {
+      "path": "services/relay/migrations/0013_v152_recovery_expiry.sql",
+      "sha256": "3810fd1510c8bbd2f20fce0e84dba1b8a8969e100df61fd7788f9943db744a7d"
+    },
+    {
       "path": "services/relay/package.json",
-      "sha256": "c9bc7bd36dbb300f0120c3c28ea71592293a961d44b006527f66a1dc22e7ea1e"
+      "sha256": "0116d9f570b109eca833a6ec1d531498cc2c8eec778d283f5a16da5abc1a6d13"
     },
     {
       "path": "services/relay/README.md",
-      "sha256": "339e98b3272881b8b075794f0598891b97a23f1c377ef5c87ab080827f6f3a4f"
+      "sha256": "6b398056a3cf3e577908cc4cb8de1bd4f6b9edceb292003326461f02ae461af9"
     },
     {
       "path": "services/relay/src/apns/base64url.ts",
@@ -396,7 +400,7 @@
     },
     {
       "path": "services/relay/src/index.ts",
-      "sha256": "46dba70c9d363a74046447d678998a9e4dee2695040ad164245ba57b7672b277"
+      "sha256": "5c8570d45d9dd64eb8f59b2747f560f0c338fc1f6c259fe396c4875b2e0adc88"
     },
     {
       "path": "services/relay/src/trust-surfaces.ts",
@@ -416,7 +420,7 @@
     },
     {
       "path": "services/relay/src/v2/d1-source-store.ts",
-      "sha256": "1208e260bdeee14bc650ba0cb84f4827be5bdc244202ea9e618705d9b2d018de"
+      "sha256": "97b57ebeee17e862ec50991b19e17b272b8fd1524d26b0a9698f6de48edf0fdd"
     },
     {
       "path": "services/relay/src/v2/device-store.ts",
@@ -428,15 +432,15 @@
     },
     {
       "path": "services/relay/src/v2/http-entitlement-routes.ts",
-      "sha256": "eca60e58aa6898d07d5638de011127020494ad44b0d55b2c758423a34d47bc96"
+      "sha256": "bb19c2ba40b02a4475f176d62d23b08aa7af1c818407775571e005f8f5d2fa40"
     },
     {
       "path": "services/relay/src/v2/http-source-handler.ts",
-      "sha256": "14697ac058aa97a3e4d90b8e896f8eaa5866edb11b684b145da4f38993d9605a"
+      "sha256": "3566def4eed4333608ab77a06ff6126c39ab1cca87e16d3c0d0d50b0dbf8a054"
     },
     {
       "path": "services/relay/src/v2/memory-source-store.ts",
-      "sha256": "c90e415c0bf8e269eb2e813b386ac95d61f8c249e0d16b86621c9de19239a3bb"
+      "sha256": "efc5c6ea4922c3affd89b0ba56722b28f6e8bcd3723e42b0c5f348c143c773b6"
     },
     {
       "path": "services/relay/src/v2/proof-store.ts",
@@ -444,7 +448,7 @@
     },
     {
       "path": "services/relay/src/v2/source-store.ts",
-      "sha256": "e58e8f5f4e279983e000244444cc8cc0b2e8bb61649244e90a34d88a4ae9b69e"
+      "sha256": "09c084a36c946361f1ccf46394f43c48f6d0a17a113d398318621620bd30e837"
     },
     {
       "path": "services/relay/src/v2/source-transfer-crypto.ts",
@@ -452,7 +456,7 @@
     },
     {
       "path": "services/relay/src/v2/workers-app-store-api-client.ts",
-      "sha256": "b52b83ac5f00fd3a0e94891dbdbf42e392f4556a0793d22054fef64830c6c6f2"
+      "sha256": "98aec8e134b0d2e538acc429576215a5f72deccef51d67fcfca63c55219adb2b"
     },
     {
       "path": "services/relay/test/apns-client.test.ts",
@@ -465,6 +469,10 @@
     {
       "path": "services/relay/test/apple-store-verifier.test.ts",
       "sha256": "280f8177cc38b1ce42722bb68a748579f5fc43411013ad9ca9c275a693ccffb3"
+    },
+    {
+      "path": "services/relay/test/helpers/sqlite-d1.ts",
+      "sha256": "7ab79b41187f14ec1af36b1572260fb66fe500910162ef594bd801f63d89fffa"
     },
     {
       "path": "services/relay/test/index.test.ts",
@@ -480,7 +488,7 @@
     },
     {
       "path": "services/relay/test/v13-d1-quota.test.ts",
-      "sha256": "b214ac094c2178f710f256de5fc0beb7a5e701c1920e4abc515920f03d946a24"
+      "sha256": "f3779dc745d6a9e1ddb34aeb1c8e5948772e696bd24036a7cc9c1464c1c1f1c6"
     },
     {
       "path": "services/relay/test/v13-entitlement-store.test.ts",
@@ -491,8 +499,12 @@
       "sha256": "cdd2be0b8e78a24d64dd0c75d3cb6ae2db708887819b3e2c05b967f0707ba5fc"
     },
     {
+      "path": "services/relay/test/v152-reliability-store.test.ts",
+      "sha256": "a037730e0a2fee641b0ea8ff4a59096118d2b8ec140d05dd766143212a678f47"
+    },
+    {
       "path": "services/relay/test/v2-http-source-handler.test.ts",
-      "sha256": "da8625b6bcdeee7150ff6058b7c2e249ae3fb92f6a0df299d5dd45dff1bf6345"
+      "sha256": "ba2ba49d3155eabf6655306c4bbb1f6aab8dae5a196d89b706e9710e1f20485b"
     },
     {
       "path": "services/relay/test/v2-proof-store.test.ts",
@@ -504,7 +516,7 @@
     },
     {
       "path": "services/relay/test/workers-app-store-api-client.test.ts",
-      "sha256": "eda788a08a4ed8a3260b1129f60b66519592173bae6fdf0d7bf14dc91d47ecaa"
+      "sha256": "f216f92985d743365f70c54520795d6fd5bd3924f37b60eb41d6ac60a015d500"
     },
     {
       "path": "services/relay/tsconfig.json",
@@ -512,7 +524,7 @@
     },
     {
       "path": "services/relay/worker-configuration.d.ts",
-      "sha256": "301047958e66ebb52daf49288b7ea757981c5609fd7785151b8214c8c23c64ae"
+      "sha256": "af195c31b9e22df53c407237097666de1a17af84a8c3a077fb0943bdf278f90b"
     },
     {
       "path": "services/relay/wrangler.jsonc",

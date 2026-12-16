@@ -93,6 +93,31 @@ test("setup uses the official hosted relay when relay is omitted", async () => {
   assert.equal(requests[1]!.url, `${DEFAULT_RELAY_URL}/v2/add-source/sessions/session_primary_0001`);
 });
 
+test("setup saves the owner's approved name instead of requiring the original proposal", async () => {
+  const root = await mkdtemp(join(tmpdir(), "bbbbb-cli-setup-renamed-"));
+  const path = join(root, "source.json");
+  const approvedProfile = { ...PROFILE, source: "Release laptop" };
+  const stderr: string[] = [];
+  const status = await executeCli(["setup", "--relay", PROFILE.relay, "--name", "Release server"], {
+    environment: { BBBBB_SOURCE_PROFILE: path },
+    fetch: async (_url, init) => init?.method === "POST"
+      ? Response.json({
+        version: 2, sessionId: "session_primary_0001", code: "123-456",
+        setupSecret: "temporary_setup_secret_that_is_long_enough",
+        claimURL: "bbbbb://add-source?session=session_primary_0001&secret=temporary_claim_secret",
+        expiresAt: "2026-07-19T10:05:00.000Z", pollAfterMs: 250,
+      }, { status: 201 })
+      : Response.json({ version: 2, state: "completed", profile: approvedProfile }),
+    now: () => new Date("2026-07-19T10:00:00Z"),
+    pairingSleep: async () => {},
+    renderQr: async () => "[temporary QR]",
+    stdout: () => {},
+    stderr: (value) => stderr.push(value),
+  });
+  assert.equal(status, 0, stderr.join(""));
+  assert.deepEqual(await loadSourceProfile(path), approvedProfile);
+});
+
 test("setup does not save invalid or secret-expanding responses", async () => {
   const root = await mkdtemp(join(tmpdir(), "bbbbb-cli-setup-invalid-"));
   const path = join(root, "source.json");

@@ -67,7 +67,8 @@ export async function cliSourceSetup(
       if (value.state === "awaiting_approval" || value.state === "approved") continue;
       if (value.state !== "completed" || value.version !== 2 || typeof value.profile !== "object" || value.profile === null) throw new TypeError("invalid response");
       const profile = validateSourceProfile(value.profile);
-      if (profile.relay !== relay || profile.source !== sourceName) throw new TypeError("invalid response");
+      // The iPhone owner may rename the proposed Source during approval.
+      if (profile.relay !== relay) throw new TypeError("invalid response");
       await writeSourceProfile(dependencies.profilePath, profile, dependencies.fileSystem);
       dependencies.stdout("CLI Source ready. Profile saved with owner-only permissions.\n");
       return 0;

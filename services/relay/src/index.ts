@@ -183,6 +183,14 @@ const worker = {
   },
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     const v2Env = env as RelayEnv;
+    // Expire recovery data even when Apple reconciliation is disabled or fails.
+    if (v2Env.M2_EVENTS) {
+      const retentionStore = new D1V2SourceStore(v2Env.M2_EVENTS);
+      const now = Date.now();
+      for (let batch = 0; batch < 20; batch += 1) {
+        if (await retentionStore.cleanupExpiredEvents(now) === 0) break;
+      }
+    }
     const entitlement = entitlementConfiguration(v2Env);
     const api = appStoreAPIConfiguration(v2Env);
     if (!entitlement || !api || !v2Env.M2_EVENTS) {

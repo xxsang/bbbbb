@@ -114,7 +114,7 @@ export interface V2EntitlementOperation {
   readonly expiresAt: number | null;
 }
 
-export type V2EntitlementOperationResult = "applied" | "idempotent" | "idempotency_conflict" | "target_unavailable" | "environment_mismatch";
+export type V2EntitlementOperationResult = "applied" | "idempotent" | "idempotency_conflict" | "target_unavailable" | "environment_mismatch" | "invalid_request";
 
 const OPERATION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const OPERATION_INBOX_ID = /^[A-Za-z0-9_-]{16,128}$/u;
@@ -130,7 +130,7 @@ export function validateV2EntitlementOperation(value: V2EntitlementOperation): V
     !OPERATION_FINGERPRINT.test(value.actorFingerprint) ||
     !OPERATION_REASON.test(value.reasonCode) ||
     !Number.isSafeInteger(value.occurredAt) || value.occurredAt < 0 ||
-    (value.expiresAt !== null && (!Number.isSafeInteger(value.expiresAt) || value.expiresAt <= value.occurredAt)) ||
+    (value.expiresAt !== null && (!Number.isSafeInteger(value.expiresAt) || value.expiresAt < 0)) ||
     (value.action !== "suspend" && value.expiresAt !== null) ||
     (value.action === "sandbox_reset" && value.environment !== "sandbox")
   ) throw new TypeError("entitlement operation is invalid");
@@ -140,6 +140,7 @@ export function validateV2EntitlementOperation(value: V2EntitlementOperation): V
 export type V2EventPutResult =
   | { readonly kind: "inserted" }
   | { readonly kind: "duplicate" }
+  | { readonly kind: "source_unavailable" }
   | { readonly kind: "quota_exceeded"; readonly scope: "rolling_30_days"; readonly retryAt: number };
 
 export interface V2SourceStore {
@@ -148,7 +149,7 @@ export interface V2SourceStore {
   createSession(session: V2AddSourceSession): Promise<boolean>;
   getSession(sessionId: string): Promise<V2AddSourceSession | null>;
   getSessionByCode(code: string): Promise<V2AddSourceSession | null>;
-  approveSession(sessionId: string, inboxId: string, sourceId: string, now: number): Promise<boolean>;
+  approveSession(sessionId: string, inboxId: string, sourceId: string, sourceName: string, now: number): Promise<boolean>;
   consumeSessionWithSource(sessionId: string, source: V2Source): Promise<boolean>;
   cancelSession(sessionId: string): Promise<boolean>;
   createTransferSession(session: V2SourceTransferSession): Promise<boolean>;

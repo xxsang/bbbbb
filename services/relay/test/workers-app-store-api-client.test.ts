@@ -12,6 +12,8 @@ test("App Store Server API requests use the Workers native fetch implementation"
   let requestMethod = "";
   let requestBody = "";
   globalThis.fetch = (async (input, init) => {
+    assert.ok(init?.signal instanceof AbortSignal);
+    assert.equal(init.signal.aborted, false);
     requestURL = String(input);
     requestAuthorization = new Headers(init?.headers).get("authorization") ?? "";
     requestMethod = init?.method ?? "";

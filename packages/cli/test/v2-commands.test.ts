@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { openProtocolV2Envelope, type ProtocolV2Envelope } from "@bbbbbapp/protocol";
-import { executeCli, type CliDependencies, type ProcessRunResult } from "../src/index.js";
+import { CLI_VERSION, executeCli, type CliDependencies, type ProcessRunResult } from "../src/index.js";
 
 const PUBLIC_KEY = "BOPacYsu-__TCQ9Cl1FRwYQpyAcfFJGDNtHJKAX9iy-_Mj_WFEsqP5tJKIY1CUqgbX5FcAB_zH8fmyOMoZii1eE";
 const PRIVATE_KEY = "BJFWjL7RsUAhnHLEui2U9ZVoBZAS9iv2lR3JGq6_XqY";
@@ -51,7 +51,7 @@ test("help exposes only current Source setup and commands while version stays pr
   assert.doesNotMatch(output, /Channel Key|bbbbb pair|bbbbb invite|--source/u);
   context.stdout.length = 0;
   assert.equal(await executeCli(["--version"], context.dependencies), 0);
-  assert.equal(context.stdout.join(""), "bbbbb 1.3.0\n");
+  assert.equal(context.stdout.join(""), `bbbbb ${CLI_VERSION}\n`);
 });
 
 test("check is read-only, write-capability scoped, and secret-safe", async () => {

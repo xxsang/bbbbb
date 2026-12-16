@@ -8,7 +8,7 @@ All bodies are bounded and all successful retained events are protocol-2 HPKE en
 - `POST /v2/cli-sources/sessions` creates a separate five-minute CLI Source session.
 - `POST /v2/add-source/claims` claims a six-digit same-phone code with inbox authority.
 - `POST /v2/add-source/sessions/{id}/claim` claims a QR session.
-- `POST /v2/add-source/sessions/{id}/approve` approves it from the iPhone.
+- `POST /v2/add-source/sessions/{id}/approve` approves it from the iPhone and may replace the requester-proposed `sourceName` with the user-edited name before credential collection.
 - `GET /v2/add-source/sessions/{id}` lets the setup surface poll and consume its one-time HTTP URL or CLI profile.
 
 Permanent Source credentials never appear in the QR or same-phone code. Stored credentials are hashes only.

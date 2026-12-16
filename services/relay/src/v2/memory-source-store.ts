@@ -6,7 +6,7 @@ export class MemoryV2SourceStore implements V2SourceStore {
   readonly sources = new Map<string, V2Source>();
   readonly sessions = new Map<string, V2AddSourceSession>();
   readonly transferSessions = new Map<string, V2SourceTransferSession>();
-  readonly events = new Map<string, Map<string, { envelope: ProtocolV2Envelope; acceptedAt: number }>>();
+  readonly events = new Map<string, Map<string, { envelope: ProtocolV2Envelope; acceptedAt: number; recoveryExpiresAt: number }>>();
   readonly usage = new Map<string, Map<string, { sourceId: string; acceptedAt: number }>>();
   readonly rates = new Map<string, number>();
   readonly entitlements = new Map<string, V2VerifiedEntitlementClaim>();
@@ -29,10 +29,10 @@ export class MemoryV2SourceStore implements V2SourceStore {
   }
   async getSession(sessionId: string): Promise<V2AddSourceSession | null> { return structuredClone(this.sessions.get(sessionId) ?? null); }
   async getSessionByCode(code: string): Promise<V2AddSourceSession | null> { return structuredClone([...this.sessions.values()].find((value) => value.code === code) ?? null); }
-  async approveSession(sessionId: string, inboxId: string, sourceId: string, now: number): Promise<boolean> {
+  async approveSession(sessionId: string, inboxId: string, sourceId: string, sourceName: string, now: number): Promise<boolean> {
     const session = this.sessions.get(sessionId);
     if (!session || session.state !== "awaiting_approval" || session.expiresAt <= now) return false;
-    this.sessions.set(sessionId, { ...session, inboxId, sourceId, state: "approved" }); return true;
+    this.sessions.set(sessionId, { ...session, inboxId, sourceId, sourceName, state: "approved" }); return true;
   }
   async consumeSessionWithSource(sessionId: string, source: V2Source): Promise<boolean> {
     const session = this.sessions.get(sessionId);
@@ -76,6 +76,10 @@ export class MemoryV2SourceStore implements V2SourceStore {
   async cleanup(now: number): Promise<void> {
     for (const [id, session] of this.sessions) if (session.expiresAt <= now || (["consumed", "cancelled"].includes(session.state) && session.createdAt < now - 3_600_000)) this.sessions.delete(id);
     for (const [id, session] of this.transferSessions) if (session.expiresAt <= now || (["consumed", "cancelled"].includes(session.state) && session.createdAt < now - 3_600_000)) this.transferSessions.delete(id);
+    for (const [inboxId, events] of this.events) {
+      for (const [eventId, event] of events) if (event.recoveryExpiresAt <= now) events.delete(eventId);
+      if (events.size === 0) this.events.delete(inboxId);
+    }
     for (const [inboxId, usage] of this.usage) {
       for (const [eventId, event] of usage) if (event.acceptedAt <= now - V2_ROLLING_WINDOW_MS) usage.delete(eventId);
       if (usage.size === 0) this.usage.delete(inboxId);
@@ -123,6 +127,8 @@ export class MemoryV2SourceStore implements V2SourceStore {
     const envelope = validateProtocolV2Envelope(value);
     if (envelope.inboxId !== source.inboxId || envelope.sourceId !== source.sourceId) throw new TypeError("envelope authority mismatch");
     await this.cleanup(acceptedAt);
+    const liveSource = this.sources.get(source.sourceId);
+    if (!liveSource || !liveSource.enabled || liveSource.inboxId !== source.inboxId || liveSource.credentialHash !== source.credentialHash || liveSource.method !== source.method) return { kind: "source_unavailable" };
     const inboxUsage = this.usage.get(source.inboxId) ?? new Map();
     if (inboxUsage.has(envelope.eventId)) return { kind: "duplicate" };
     const rollingEntries = [...inboxUsage.values()].filter((entry) => entry.acceptedAt > acceptedAt - V2_ROLLING_WINDOW_MS && entry.acceptedAt <= acceptedAt);
@@ -133,19 +139,20 @@ export class MemoryV2SourceStore implements V2SourceStore {
     const inboxEvents = this.events.get(source.inboxId) ?? new Map();
     inboxUsage.set(envelope.eventId, { sourceId: source.sourceId, acceptedAt });
     this.usage.set(source.inboxId, inboxUsage);
-    inboxEvents.set(envelope.eventId, { envelope: structuredClone(envelope), acceptedAt });
+    inboxEvents.set(envelope.eventId, { envelope: structuredClone(envelope), acceptedAt, recoveryExpiresAt: acceptedAt + policy.recoveryMaximumAgeDays * V2_DAY_MS });
     const retentionStart = acceptedAt - policy.recoveryMaximumAgeDays * V2_DAY_MS;
     const newest = [...inboxEvents.entries()]
       .filter(([, entry]) => entry.acceptedAt > retentionStart)
       .sort(([, left], [, right]) => right.acceptedAt - left.acceptedAt)
       .slice(0, policy.recoveryMaximumEvents);
     this.events.set(source.inboxId, new Map(newest));
-    this.sources.set(source.sourceId, { ...source, lastSuccessAt: acceptedAt, updatedAt: acceptedAt });
+    this.sources.set(source.sourceId, { ...liveSource, lastSuccessAt: acceptedAt, updatedAt: acceptedAt });
     return { kind: "inserted" };
   }
   async listEvents(inboxId: string, now: number, policy: V2TierPolicy): Promise<ProtocolV2Envelope[]> {
     await this.cleanup(now);
     const retentionStart = now - policy.recoveryMaximumAgeDays * V2_DAY_MS;
+    for (const event of this.events.get(inboxId)?.values() ?? []) event.recoveryExpiresAt = Math.min(event.recoveryExpiresAt, event.acceptedAt + policy.recoveryMaximumAgeDays * V2_DAY_MS);
     const retained = [...(this.events.get(inboxId)?.entries() ?? [])]
       .filter(([, entry]) => entry.acceptedAt > retentionStart)
       .sort(([, left], [, right]) => right.acceptedAt - left.acceptedAt)
@@ -170,6 +177,15 @@ export class MemoryV2SourceStore implements V2SourceStore {
       recovery: { maximumEvents: policy.recoveryMaximumEvents, maximumAgeDays: policy.recoveryMaximumAgeDays },
     });
   }
+  private enforceRetention(inboxId: string, now: number): void {
+    const control = this.entitlementControls.get(inboxId);
+    const plus = !(control && (control.expiresAt === null || control.expiresAt > now)) &&
+      [...this.entitlementBindings].some(([id, target]) => target === inboxId && this.entitlements.get(id)?.status === "active");
+    const retained = [...(this.events.get(inboxId)?.entries() ?? [])];
+    for (const [, event] of retained) event.recoveryExpiresAt = Math.min(event.recoveryExpiresAt, event.acceptedAt + (plus ? 30 : 7) * V2_DAY_MS);
+    this.events.set(inboxId, new Map(retained.filter(([, event]) => event.recoveryExpiresAt > now)
+      .sort(([, a], [, b]) => b.acceptedAt - a.acceptedAt).slice(0, plus ? 500 : 100)));
+  }
   async applyEntitlement(claim: V2VerifiedEntitlementClaim, inboxId: string | null): Promise<V2EntitlementApplyResult> {
     claim = validateV2VerifiedEntitlementClaim(claim);
     if (claim.status === "active" && inboxId !== null && !this.inboxes.has(inboxId)) return "inbox_unavailable";
@@ -178,6 +194,7 @@ export class MemoryV2SourceStore implements V2SourceStore {
     if (current && (current.stateChangedAt > claim.stateChangedAt || (current.stateChangedAt === claim.stateChangedAt && current.status === "revoked" && claim.status === "active"))) return "stale";
     const currentInbox = this.entitlementBindings.get(claim.entitlementId) ?? null;
     const idempotent = current?.status === claim.status && current.stateChangedAt === claim.stateChangedAt && (claim.status === "revoked" || currentInbox === inboxId);
+    for (const id of [inboxId, currentInbox]) if (id) this.enforceRetention(id, claim.verifiedAt);
     this.entitlements.set(claim.entitlementId, structuredClone(claim));
     for (const [entitlementId, boundInboxId] of this.entitlementBindings) {
       if (claim.status === "revoked" && entitlementId === claim.entitlementId) this.entitlementBindings.delete(entitlementId);
@@ -187,6 +204,7 @@ export class MemoryV2SourceStore implements V2SourceStore {
       this.entitlementRestoreTargets.set(claim.entitlementId, { inboxId, updatedAt: claim.verifiedAt });
       this.entitlementBindings.set(claim.entitlementId, inboxId);
     }
+    for (const id of [inboxId, currentInbox]) if (id) this.enforceRetention(id, claim.verifiedAt);
     return idempotent ? "idempotent" : "applied";
   }
   async applyEntitlementNotification(notificationUUID: string, notificationType: string, receivedAt: number, claim: V2VerifiedEntitlementClaim | null): Promise<V2EntitlementNotificationApplyResult> {
@@ -225,7 +243,8 @@ export class MemoryV2SourceStore implements V2SourceStore {
   async applyEntitlementOperation(operationValue: V2EntitlementOperation): Promise<V2EntitlementOperationResult> {
     const operation = validateV2EntitlementOperation(operationValue);
     const audited = this.entitlementOperationAudit.get(operation.operationId);
-    if (audited) return JSON.stringify(audited) === JSON.stringify(operation) ? "idempotent" : "idempotency_conflict";
+    if (audited) return JSON.stringify({ ...audited, occurredAt: 0 }) === JSON.stringify({ ...operation, occurredAt: 0 }) ? "idempotent" : "idempotency_conflict";
+    if (operation.expiresAt !== null && (operation.expiresAt <= operation.occurredAt || operation.expiresAt > operation.occurredAt + 30 * V2_DAY_MS)) return "invalid_request";
     const match = [...this.entitlementBindings].find(([entitlementId, boundInboxId]) =>
       boundInboxId === operation.inboxId && this.entitlements.get(entitlementId)?.environment === operation.environment
     );
@@ -245,6 +264,7 @@ export class MemoryV2SourceStore implements V2SourceStore {
       this.entitlementRestoreTargets.delete(entitlementId);
       if (control?.environment === "sandbox") this.entitlementControls.delete(operation.inboxId);
     }
+    this.enforceRetention(operation.inboxId, operation.occurredAt);
     this.entitlementOperationAudit.set(operation.operationId, structuredClone(operation));
     return "applied";
   }

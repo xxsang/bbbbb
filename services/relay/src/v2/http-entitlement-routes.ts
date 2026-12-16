@@ -75,7 +75,7 @@ export function createEntitlementRouteHandler(deps: EntitlementRouteDependencies
       if (value.action === "sandbox_reset" && value.environment !== "sandbox") return json({ error: "invalid_request" }, 400);
       const expiresAt = value.expiresAt === undefined || value.expiresAt === null ? null :
         typeof value.expiresAt === "string" ? Date.parse(value.expiresAt) : Number.NaN;
-      if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 30 * 24 * 60 * 60 * 1_000 || value.action !== "suspend")) return json({ error: "invalid_request" }, 400);
+      if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || expiresAt < 0 || value.action !== "suspend")) return json({ error: "invalid_request" }, 400);
       const environment = value.environment as V2EntitlementEnvironment;
       const result = await deps.store.applyEntitlementOperation({
         operationId,
@@ -89,6 +89,7 @@ export function createEntitlementRouteHandler(deps: EntitlementRouteDependencies
         expiresAt,
       });
       deps.log({ event: "v2_entitlement_operation", action: value.action, environment, result });
+      if (result === "invalid_request") return json({ error: "invalid_request" }, 400);
       if (result === "target_unavailable") return json({ error: "target_unavailable" }, 404);
       if (result === "environment_mismatch" || result === "idempotency_conflict") return json({ error: result }, 409);
       return json({ version: 1, result });

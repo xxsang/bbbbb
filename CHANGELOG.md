@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.5.2 — Unreleased
+
+- Preserve an existing Inbox when Keychain access is temporarily unavailable, protect unresolved Attention at local storage capacity, and invalidate cached state and late requests when an Inbox is deleted.
+- Bound setup requests, safely quote generated transfer commands, and complete CLI setup when the owner renames the Source during approval.
+- Limit six-digit approval attempts and apply the shared submission burst ceiling to owner test sends.
+- Enforce recovery deadlines independently of traffic, prevent expired history from returning after an upgrade, and reject submissions using deleted, paused, or rotated Source credentials.
+- Make repeated entitlement operations idempotent and clear stale Source errors after successful retries.
+- Update development dependencies and expand release, accessibility, production-mode, migration, and packaging regression checks.
+- Align app, CLI, relay, protocol package, and installer versions at 1.5.2 while retaining wire protocol 2.
+
+## 1.5.1
+
+- Prepared the localized iOS binary as 1.5.1 build 9. See the repository's versioned delivery record for validation evidence.
+
+## 1.5.0
+
+- Add English, Simplified Chinese, Spanish, Japanese, German, French and Brazilian Portuguese interfaces across the iPhone app and website, with translated setup guides, help and public READMEs.
+- Preserve unreadable local history files and keep the last saved history intact when a save fails.
+- Treat transient relay storage failures as retryable and handle potentially formula-like CSV text safely.
+- Use focused language checks for catalog-only changes while retaining full coverage for app behavior changes.
+- Group the website language selector beside the brand and keep translated navigation usable on smaller screens.
+- Keep Plus pricing, benefits, purchase and restore behavior unchanged.
+
+The seven-language batch is implemented. This entry describes development work; it does not announce App Store availability.
+
 ## 1.4.0
 
 - Made the first Source open the recommended coding-agent setup directly and clarified later Add Source choices for coding agents, apps, and automations.
