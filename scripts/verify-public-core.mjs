@@ -55,7 +55,17 @@ for (const pattern of [
 const publicText = (await Promise.all(
   textReadable
     .filter((path) => !/(?:verify-public-core\.mjs|test\/index\.test\.ts)$/u.test(path))
-    .map((path) => readFile(path, "utf8").catch(() => "")),
+    .map(async (path) => {
+      const source = await readFile(path, "utf8").catch(() => "");
+      // Apple service notifications describe the recipient's app, not our release process.
+      if (!["services/relay/src/v2/vendor-event.ts", "services/relay/test/v2-http-source-handler.test.ts"]
+        .includes(relative(root, path))) return source;
+      return source
+        .replaceAll("It is ready for TestFlight and submission.", "")
+        .replaceAll("App Review has started on this version.", "")
+        .replaceAll("App Review rejected this version.", "")
+        .replaceAll("App Review rejected the store listing.", "");
+    }),
 )).join("\n");
 for (const pattern of [
   /\b[Mm][0-9]{1,2}\b(?![.\-0-9])/u,
@@ -98,18 +108,22 @@ await validateConceptContracts(root, [
     concepts: [
       { name: "secret-safe HTTP Source", patterns: [/BBBBB_SOURCE_URL/u, /without printing or sharing/u] },
       { name: "owner-controlled storage", patterns: [/storage choice/u, /config, database, code/u] },
-      { name: "requester-first delivery", patterns: [/Connect/u, /temporary QR or six-digit code/u, /2 · First real update received/u] },
-      { name: "manual app or automation fallback", patterns: [/Connect an app or automation/u, /Copy private link/u, /Share private link/u] },
+      { name: "requester-first delivery", patterns: [/Connect/u, /Sources → Add Source/u, /six-digit code/u, /QR code/u] },
+      { name: "service setup and safe handoff", patterns: [/Backend alerts connected/u, /--stdin sh configure\.sh/u, /--config -/u] },
       { name: "existing Source access movement", patterns: [/Move sending access/u, /old private link stops working/u] },
     ],
   },
   {
     path: "skills/bbbbb-notify/SKILL.md",
     concepts: [
-      { name: "single sender workflow", patterns: [/Who should use this skill/u, /Do not split this/u] },
-      { name: "sender-chosen Activity or Attention", patterns: [/Activity or Attention/u, /sender chooses when to notify/u] },
-      { name: "secret-safe readiness", patterns: [/bbbbb check/u, /must not silently install software/u] },
-      { name: "current setup routes", patterns: [/https:\/\/bbbbb\.app\/connect\//u, /https:\/\/bbbbb\.app\/docs\/cli-source\//u] },
+      { name: "HTTP updates", patterns: [/scripts\/send-http\.sh/u, /Activity or Attention/u, /BBBBB_SOURCE_URL/u] },
+      { name: "setup and privacy", patterns: [/https:\/\/bbbbb\.app\/setup\//u, /Never print/u, /references\/cli\.md/u] },
+    ],
+  },
+  {
+    path: "skills/bbbbb-notify/references/cli.md",
+    concepts: [
+      { name: "optional CLI", patterns: [/bbbbb check/u, /bbbbb run --/u, /https:\/\/bbbbb\.app\/docs\/cli-source\//u] },
     ],
   },
 ]);
@@ -118,14 +132,12 @@ for (const path of ["README.md", "docs/guides/INSTALLING.md", "docs/guides/CLI_S
 }
 const setupBootstrap = await read("scripts/setup-bootstrap.sh");
 for (const required of [
-  `version=${version.components.cli.packageVersion}`,
-  'release_base="https://github.com/xxsang/bbbbb/releases/download/v$version"',
-  'BBBBB_SETUP_HTTP_SUPPRESS_STEP_HEADING=1 "$helper" setup-http --name "$source_name" --store "$store" --qr-size large',
+  "/v2/add-source/sessions", "terminalQR", "--stdin", "skills/bbbbb-notify/",
 ]) if (!setupBootstrap.includes(required)) throw new Error(`public setup bootstrap contract missing: ${required}`);
 if (setupBootstrap.match(/Step 2 · Approve its code/gu)?.length !== 1) throw new Error("public setup bootstrap must own exactly one Step 2 heading");
 const httpSetupHelper = await read("packages/cli/src/http-source-setup.ts");
 for (const required of ['Step 2 · Approve its code', "suppressStepHeading"]) if (!httpSetupHelper.includes(required)) throw new Error(`public HTTP setup helper is missing its composable heading contract: ${required}`);
-for (const forbidden of ["BBBBB_INSTALL_BASE_URL", "hostname", "--cli", "install_dir="]) if (setupBootstrap.includes(forbidden)) throw new Error(`public setup bootstrap contains retired installer behavior: ${forbidden}`);
+for (const forbidden of ["github.com", "version=", "BBBBB_INSTALL_BASE_URL", "hostname", "--cli", "install_dir="]) if (setupBootstrap.includes(forbidden)) throw new Error(`public setup bootstrap contains retired installer behavior: ${forbidden}`);
 await validateRetiredTerms(root, ["README.md", "docs/guides/API.md", "docs/guides/CLI_SOURCES.md", "docs/guides/HTTP_SOURCES.md", "docs/guides/INTEGRATIONS.md", "skills/bbbbb-notify/SKILL.md"], ["Needs You", "Completed", "Completion Event", "cp -R skills/bbbbb-notify", /\/v1\//u, /bbbbb (?:pair|invite|join)\b/u]);
 for (const path of ["README.md", "docs/guides/INSTALLING.md", "docs/guides/INTEGRATIONS.md", "docs/guides/HTTP_SOURCES.md"]) {
   const value = await read(path);

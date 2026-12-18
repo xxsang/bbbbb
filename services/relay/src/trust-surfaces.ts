@@ -1,4 +1,5 @@
 const contactEmail = "shen@shenren.org";
+const privacyEmail = "privacy@shenren.org";
 
 const securityHeaders = {
   "content-security-policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -69,7 +70,7 @@ const pages: Readonly<Record<string, TrustPage>> = {
 <h2>Deletion</h2>
 <p>Hosted encrypted history and alert registration are deleted separately from decrypted local history and pairing. See the <a href="/deletion">deletion instructions</a>.</p>
 <h2>Contact</h2>
-<p>For privacy questions, email <a href="mailto:${contactEmail}">${contactEmail}</a>. Do not include secrets or private job content.</p>`,
+<p>For privacy questions, email <a href="mailto:${privacyEmail}">${privacyEmail}</a>. Do not include secrets or private job content.</p>`,
   },
   "/deletion": {
     title: "Delete bbbbb Data",

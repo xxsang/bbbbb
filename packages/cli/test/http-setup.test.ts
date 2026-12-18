@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 
 import { executeCli } from "../src/index.js";
@@ -184,4 +185,41 @@ test("setup-http storage failure does not test-send and requires Source replacem
   assert.equal(requests.some((request) => request.method === "POST" && request.url === SOURCE_URL), false);
   assert.match(stderr.join(""), /Replace it in bbbbb before retrying/u);
   assert.equal(stderr.join("").includes(SOURCE_URL), false);
+});
+
+test("setup-http --stdin hands off once without storing, echoing or sending an agent test", async () => {
+  for (const status of [0, 1]) {
+    const requests: Request[] = [];
+    const output: string[] = [];
+    let stored = false;
+    const script = `
+      const url = require("node:fs").readFileSync(0, "utf8");
+      console.log(url);
+      console.error(url);
+      if (require("node:crypto").createHash("sha256").update(url).digest("hex") !== "${createHash("sha256").update(SOURCE_URL).digest("hex")}" || process.env.BBBBB_SOURCE_URL || process.argv[1] !== "one arg") process.exit(2);
+      process.exit(${status});
+    `;
+    assert.equal(await executeCli([
+      "setup-http", "--relay", "https://relay.example", "--stdin", process.execPath, "-e", script, "one arg",
+    ], {
+      fetch: setupFetcher(requests),
+      now: () => new Date("2026-07-24T10:00:00Z"),
+      pairingSleep: async () => {},
+      renderQr: async () => "[temporary QR]",
+      storeHttpSourceURL: async () => { stored = true; throw new Error(); },
+      stdout: text => output.push(text),
+      stderr: text => output.push(text),
+    }), status);
+    assert.deepEqual(await requests[0]?.json(), { sourceName: "Backend alerts" });
+    assert.equal(requests.length, 3);
+    assert.equal(stored, false);
+    assert.match(output.join(""), /temporary QR/);
+    assert.ok(!output.join("").includes(SOURCE_URL));
+  }
+});
+
+test("setup-http rejects absent commands and mixed handoff modes before approval", async () => {
+  for (const args of [["--stdin"], ["--store", "manual", "--stdin", "cat"]]) {
+    assert.equal(await executeCli(["setup-http", "--name", "Alerts", ...args], { stderr: () => {} }), 2);
+  }
 });

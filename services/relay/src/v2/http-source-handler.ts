@@ -1,3 +1,4 @@
+import QRCode from "qrcode";
 import {
   normalizeHttpV2Input,
   sealProtocolV2Event,
@@ -12,9 +13,24 @@ import { BodyTooLargeError, readBoundedBody } from "../http/bounded-body.js";
 import type { V2VerifiedAppleNotification, V2VerifiedAppleTransaction } from "./apple-store-verifier.js";
 import { createEntitlementRouteHandler } from "./http-entitlement-routes.js";
 import { v2TierPolicy, type V2AddSourceSession, type V2EntitlementEnvironment, type V2EventPutResult, type V2Inbox, type V2Source, type V2SourceStore, type V2SourceTransferSession } from "./source-store.js";
+import { vendorEvent } from "./vendor-event.js";
 import type { DeviceStore } from "./device-store.js";
 
-const SESSION_TTL_MS = 5 * 60 * 1_000;
+// Workers use the browser build of qrcode, which has no terminal renderer.
+function terminalQR(payload: string): string {
+  const { size, data } = QRCode.create(payload, { errorCorrectionLevel: "M" }).modules;
+  const margin = " ".repeat((size + 8) * 2);
+  const rows = Array<string>(4).fill(margin);
+  for (let y = 0; y < size; y++) {
+    let row = "        ";
+    for (let x = 0; x < size; x++) row += data[y * size + x] ? "██" : "  ";
+    rows.push(row + "        ");
+  }
+  return [...rows, ...rows.slice(0, 4)].join("\n");
+}
+
+const PAIRING_TTL_MS = 10 * 60 * 1_000;
+const TRANSFER_TTL_MS = 5 * 60 * 1_000;
 const MAX_BODY_BYTES = 16 * 1_024;
 const MAX_SOURCE_NAME_BYTES = 80;
 const MAX_RECEIVER_LABEL_BYTES = 48;
@@ -34,7 +50,7 @@ export interface V2HttpSourceHandlerDependencies {
   readonly equal: (left: string, right: string) => boolean;
   readonly validateTransferRecipientKey: (value: string) => Promise<boolean>;
   readonly encryptTransferURL: (recipientPublicKey: string, sourceURL: string) => Promise<string>;
-  readonly notify: (inboxId: string) => Promise<void>;
+  readonly notify: (inboxId: string, eventId: string, attention?: boolean) => Promise<void>;
   readonly devices?: DeviceStore;
   readonly defer: (promise: Promise<void>) => void;
   readonly log: (entry: Record<string, unknown>) => void;
@@ -176,7 +192,7 @@ export function createV2HttpSourceHandler(deps: V2HttpSourceHandlerDependencies)
     }
     if (result.kind === "source_unavailable") return json({ error: "source_unavailable" }, 404);
     if (result.kind === "quota_exceeded") return quotaResponse(result.scope, result.retryAt, acceptedAt);
-    if (result.kind === "inserted") deps.defer(deps.notify(source.inboxId).catch(() => deps.log({ event: "v2_apns_failed" })));
+    if (result.kind === "inserted") deps.defer(deps.notify(source.inboxId, eventId, event.category === "attention").catch(() => deps.log({ event: "v2_apns_failed" })));
     deps.log({ event: "v2_event_accepted", duplicate: result.kind === "duplicate" });
     return json({ accepted: true, duplicate: result.kind === "duplicate", eventId }, 202);
   };
@@ -189,7 +205,7 @@ export function createV2HttpSourceHandler(deps: V2HttpSourceHandlerDependencies)
     const result = await deps.store.putEvent(source, envelope, acceptedAt, await policyFor(source.inboxId));
     if (result.kind === "source_unavailable") return json({ error: "source_unavailable" }, 404);
     if (result.kind === "quota_exceeded") return quotaResponse(result.scope, result.retryAt, acceptedAt);
-    if (result.kind === "inserted") deps.defer(deps.notify(source.inboxId).catch(() => deps.log({ event: "v2_apns_failed" })));
+    if (result.kind === "inserted") deps.defer(deps.notify(source.inboxId, envelope.eventId).catch(() => deps.log({ event: "v2_apns_failed" })));
     deps.log({ event: "v2_event_accepted", duplicate: result.kind === "duplicate", sealedAtSource: true });
     return json({ accepted: true, duplicate: result.kind === "duplicate", eventId: envelope.eventId }, 202);
   };
@@ -248,11 +264,17 @@ export function createV2HttpSourceHandler(deps: V2HttpSourceHandlerDependencies)
           const session: V2AddSourceSession = {
             sessionId: secret(deps.randomBytes(18)), code: `${digits.slice(0, 3)}-${digits.slice(3)}`,
             claimSecretHash: await deps.hash(claimSecret), setupSecretHash: await deps.hash(setupSecret),
-            sourceName, method, inboxId: null, sourceId: null, state: "awaiting_approval", createdAt: now, expiresAt: now + SESSION_TTL_MS,
+            sourceName, method, inboxId: null, sourceId: null, state: "awaiting_approval", createdAt: now, expiresAt: now + PAIRING_TTL_MS,
           };
           if (await deps.store.createSession(session)) {
             deps.log({ event: "v2_add_source_session_created" });
-            return json({ version: 2, sessionId: session.sessionId, code: session.code, setupSecret, claimURL: `bbbbb://add-source?session=${session.sessionId}&secret=${claimSecret}`, expiresAt: new Date(session.expiresAt).toISOString(), pollAfterMs: 1_000 }, 201);
+            const claimURL = `bbbbb://add-source?session=${session.sessionId}&secret=${claimSecret}`;
+            const terminal = method === "http" && request.headers.get("x-bbbbb-qr") === "terminal";
+            return json({
+              version: 2, sessionId: session.sessionId, code: session.code, setupSecret, claimURL,
+              expiresAt: new Date(session.expiresAt).toISOString(), pollAfterMs: 1_000,
+              terminalQR: terminal ? terminalQR(claimURL) : undefined,
+            }, 201);
           }
         }
         return json({ error: "temporarily_unavailable" }, 503);
@@ -289,7 +311,7 @@ export function createV2HttpSourceHandler(deps: V2HttpSourceHandlerDependencies)
             ciphertext: null,
             state: "awaiting_approval",
             createdAt: now,
-            expiresAt: now + SESSION_TTL_MS,
+            expiresAt: now + TRANSFER_TTL_MS,
           };
           if (await deps.store.createTransferSession(session)) {
             const claimURL = `bbbbb://source-transfer?session=${session.sessionId}&secret=${claimSecret}`;
@@ -505,10 +527,19 @@ export function createV2HttpSourceHandler(deps: V2HttpSourceHandlerDependencies)
           return await acceptEnvelope(source, envelope);
         }
         let input: HttpV2Input;
-        try { input = await inputBody(request); }
+        let eventId: string;
+        try {
+          if (url.searchParams.has("from")) {
+            const mapped = vendorEvent(url.searchParams, await readBoundedBody(request, MAX_BODY_BYTES));
+            if (!mapped) return new Response(null, { status: 204 });
+            ({ input, eventId } = mapped);
+          } else {
+            input = await inputBody(request);
+            const requestedId = request.headers.get("idempotency-key");
+            eventId = requestedId && UUID.test(requestedId) ? requestedId : deps.randomUUID();
+          }
+        }
         catch (error) { return json({ error: error instanceof BodyTooLargeError ? "body_too_large" : "invalid_input" }, error instanceof BodyTooLargeError ? 413 : 400); }
-        const requestedId = request.headers.get("idempotency-key");
-        const eventId = requestedId && UUID.test(requestedId) ? requestedId : deps.randomUUID();
         try { return await acceptEvent(source, input, eventId); }
         catch (error) {
           return error instanceof InvalidHttpEventInputError

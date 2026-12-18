@@ -30,7 +30,7 @@ La web ya está disponible en inglés, chino simplificado, español, japonés, a
 
 ### HTTP, sin necesidad de CLI
 
-Dile al agente: `Set up bbbbb at bbbbb.app/setup`. Preparará una fuente HTTP, te pedirá que escanees un QR o introduzcas un código en el iPhone para aprobar la conexión, guardará el enlace de forma privada y enviará un mensaje de prueba. Para apps y automatizaciones, elige «Conectar una app o automatización» en el iPhone.
+Dile al agente: `bbbbb.app/setup`. Preparará una fuente HTTP, te pedirá que escanees un QR o introduzcas un código en el iPhone para aprobar la conexión, guardará el enlace de forma privada y enviará un mensaje de prueba.
 
 Después, envía mediante la variable guardada:
 

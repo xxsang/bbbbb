@@ -4,7 +4,7 @@ The standalone CLI is not currently distributed for Windows. Use an **HTTP Sourc
 
 ## 1. Connect the Source
 
-For a coding agent, tell it `Set up bbbbb at bbbbb.app/setup` and approve its temporary QR code or six-digit fallback in bbbbb on iPhone. For a script or service, choose **Connect an app or automation** in the app, then store the private link with DPAPI.
+For a coding agent, tell it `bbbbb.app/setup` and approve its six-digit code or QR code in bbbbb on iPhone. For a script or service, use the [backend guide](https://bbbbb.app/docs/connect-services.md) and approve the code in **Sources → Add Source**. Store the private link with DPAPI.
 
 ## 2. Store it with Windows DPAPI
 

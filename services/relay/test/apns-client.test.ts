@@ -4,6 +4,7 @@ import test from "node:test";
 import { classifyApnsFailure, createApnsRequestId, exposeIdentifierApnsReason, fingerprintApnsReason, sendActivityAlert } from "../src/apns/client.js";
 
 const input = {
+  eventId: "123e4567-e89b-12d3-a456-4266554400a1",
   deviceToken: "ab".repeat(32),
   environment: "sandbox",
   topic: "com.example.bbbbb",
@@ -32,6 +33,7 @@ test("reports a transport failure without handling or transforming it", async ()
   await assert.rejects(
     sendActivityAlert(
       {
+        eventId: input.eventId,
         deviceToken: input.deviceToken,
         environment: "production",
         topic: input.topic,
@@ -145,7 +147,9 @@ test("sends a content-free activity alert to sandbox and production APNs", async
   for (const environment of ["sandbox", "production"] as const) {
     const result = await sendActivityAlert(
       {
+        eventId: input.eventId,
         deviceToken: input.deviceToken,
+        attention: environment === "production",
         environment,
         topic: input.topic,
         providerToken: input.providerToken,
@@ -170,14 +174,17 @@ test("sends a content-free activity alert to sandbox and production APNs", async
   assert.equal(requests[1]?.url, `https://api.push.apple.com/3/device/${input.deviceToken}`);
   const body = requests[0]!.body;
   assert.deepEqual(body, {
+    eventId: input.eventId,
     aps: {
+      "mutable-content": 1,
       alert: { title: "bbbbb", body: "New activity." },
       sound: "default",
       "content-available": 1,
     },
   });
+  assert.match(JSON.stringify(requests[1]?.body), /Needs attention\./u);
   const serialized = JSON.stringify(body);
-  for (const forbidden of ["eventId", "channel", "ciphertext", "https://example.com"]) {
+  for (const forbidden of ["channel", "ciphertext", "https://example.com"]) {
     assert.equal(serialized.includes(forbidden), false);
   }
   assert.equal(requests[0]?.headers.get("apns-expiration"), "1784000000");

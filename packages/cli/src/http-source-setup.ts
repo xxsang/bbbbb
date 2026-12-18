@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { normalizeRelayURL } from "@bbbbbapp/protocol";
 
 import type { StoredHttpSource } from "./http-source-store.js";
@@ -42,7 +43,7 @@ function validateSourceURL(relay: string, value: Record<string, unknown>): strin
 }
 
 export async function httpSourceSetup(
-  input: { readonly relay: string; readonly sourceName: string; readonly qrSize: "compact" | "large" },
+  input: { readonly command: readonly string[]; readonly relay: string; readonly sourceName: string; readonly qrSize: "compact" | "large" },
   dependencies: HttpSourceSetupDependencies,
 ): Promise<number> {
   let relay: string;
@@ -128,6 +129,18 @@ export async function httpSourceSetup(
     } catch {
       dependencies.stderr("Relay returned an invalid or unsafe HTTP Source. No credential was stored.\n");
       return 1;
+    }
+
+    const [command, ...args] = input.command;
+    if (command) {
+      const { BBBBB_SOURCE_URL: _agentSource, ...env } = process.env;
+      const result = spawnSync(command, args, { env, input: sourceURL, stdio: ["pipe", "ignore", "ignore"] });
+      if (result.error || result.status !== 0) {
+        dependencies.stderr("Source approved but the command failed. Check for partial setup before retrying.\n");
+        return 1;
+      }
+      dependencies.stdout("Source passed to command. Check each service with a test alert.\n");
+      return 0;
     }
 
     let stored: StoredHttpSource;

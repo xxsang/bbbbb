@@ -125,6 +125,8 @@ export function createApnsRequestId(
 }
 
 export interface ActivityAlertInput {
+  readonly eventId: string;
+  readonly attention?: boolean;
   readonly deviceToken: string;
   readonly environment: "sandbox" | "production";
   readonly topic: string;
@@ -236,8 +238,10 @@ export async function sendActivityAlert(
         "content-type": "application/json",
       },
       body: JSON.stringify({
+        eventId: input.eventId,
         aps: {
-          alert: { title: "bbbbb", body: "New activity." },
+          "mutable-content": 1,
+          alert: { title: "bbbbb", body: input.attention ? "Needs attention." : "New activity." },
           sound: "default",
           "content-available": 1,
         },

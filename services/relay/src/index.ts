@@ -120,7 +120,7 @@ const worker = {
         validateTransferRecipientKey: validateSourceTransferRecipientKey,
         encryptTransferURL: encryptSourceTransferURL,
         devices: v2DeviceStore,
-        notify: async (inboxId) => {
+        notify: async (inboxId, eventId, attention = false) => {
           const device = await v2DeviceStore.get(inboxId);
           if (!device) return;
           if (!v2Env.APNS_PRIVATE_KEY || !v2Env.APNS_KEY_ID || !v2Env.APNS_TEAM_ID || !v2Env.APNS_TOPIC) {
@@ -134,7 +134,7 @@ const worker = {
             console.log(JSON.stringify({ event: "v2_apns_provider_token_failed" }));
             throw error;
           }
-          const result = await sendActivityAlert({ deviceToken: device.token, environment: device.environment, topic: v2Env.APNS_TOPIC, providerToken, expiration: Math.floor(Date.now() / 1_000) + 3_600 }, { onTransportError: () => console.log(JSON.stringify({ event: "v2_apns_transport_failed" })) });
+          const result = await sendActivityAlert({ eventId, attention, deviceToken: device.token, environment: device.environment, topic: v2Env.APNS_TOPIC, providerToken, expiration: Math.floor(Date.now() / 1_000) + 3_600 }, { onTransportError: () => console.log(JSON.stringify({ event: "v2_apns_transport_failed" })) });
           if (!result.ok) {
             const failure = classifyApnsFailure(result);
             const rejection: Record<string, string | number> = {

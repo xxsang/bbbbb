@@ -4,7 +4,7 @@ Use bbbbb when a discrete update matters but continuous monitoring does not. The
 
 ## Coding agents
 
-Open bbbbb on iPhone and create the private inbox. Tell the coding agent `Set up bbbbb at bbbbb.app/setup`, then approve its temporary QR code or six-digit fallback on iPhone. The temporary helper chooses a generic Source label, stores the private Source link outside the conversation, and sends an accepted setup test before offering the optional CLI or another Source.
+Open bbbbb on iPhone and create the private inbox. Tell the coding agent `bbbbb.app/setup`, then approve its six-digit code or QR code on iPhone. The temporary helper chooses a generic Source label, stores the private Source link outside the conversation, and sends an accepted setup test before offering the optional CLI or another Source.
 
 Store the collected link as `BBBBB_SOURCE_URL` in the environment or secret-injection mechanism used to launch the agent.
 
@@ -15,7 +15,7 @@ Do not put the exact URL in the prompt. Use:
 The agent can send directly:
 
 ```sh
-curl -fsS -X POST "$BBBBB_SOURCE_URL"
+printf 'url = "%s"\n' "$BBBBB_SOURCE_URL" | curl -qfs --config - -X POST -o /dev/null
 ```
 
 No helper, skill, or CLI is required. The owner may store the URL in any destination they control, including config, a database, or code. Anyone with the value can send to that Source.
@@ -61,9 +61,8 @@ This reports the SSH process's final exit status. It does not install anything r
 
 Choose this path when a service already has a webhook field or can make an HTTP request. No CLI installation is needed.
 
-1. In the iPhone app, tap **Sources → Add Source**, name the Source, and wait for its automatic test to pass.
-   Choose **Connect an app or automation** for this app-created manual path.
-2. Copy its private Source link directly into one of these destinations:
+1. Follow the [backend guide](https://bbbbb.app/docs/connect-services.md). In **Sources → Add Source**, enter the six-digit code or scan the QR code.
+2. After the first alert, **Backend alerts connected**, the setup script receives the private link over stdin. Configure one of these destinations:
    - a service's destination or webhook URL field;
    - an OS secret manager or verified git-ignored `.env` file named `BBBBB_SOURCE_URL` on a local computer or SSH server;
    - a service or deployment secret named `BBBBB_SOURCE_URL`.
@@ -74,13 +73,13 @@ Protected storage is recommended, but owners may keep the value in source code, 
 An empty request creates `Activity · Update`:
 
 ```sh
-curl -fsS -X POST "$BBBBB_SOURCE_URL"
+printf 'url = "%s"\n' "$BBBBB_SOURCE_URL" | curl -qfs --config - -X POST -o /dev/null
 ```
 
 Use form fields for a short, readable update:
 
 ```sh
-curl -fsS -X POST "$BBBBB_SOURCE_URL" \
+printf 'url = "%s"\n' "$BBBBB_SOURCE_URL" | curl -qfs --config - -X POST -o /dev/null \
   --data-urlencode "category=activity" \
   --data-urlencode "label=Started" \
   --data-urlencode "work=Nightly backup" \

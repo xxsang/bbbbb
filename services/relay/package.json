@@ -29,9 +29,11 @@
   },
   "dependencies": {
     "@apple/app-store-server-library": "^3.1.0",
-    "@bbbbbapp/protocol": "1.5.3"
+    "@bbbbbapp/protocol": "1.5.3",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
-    "@bbbbbapp/cli": "1.5.3"
+    "@bbbbbapp/cli": "1.5.3",
+    "@types/qrcode": "^1.5.5"
   }
 }

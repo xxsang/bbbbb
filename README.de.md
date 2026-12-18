@@ -20,7 +20,7 @@ Die App wird auf Englisch, vereinfachtem Chinesisch, Spanisch, Japanisch, Deutsc
 
 ## Schnellstart
 
-Gib deinem Coding-Agenten die Anweisung `Set up bbbbb at bbbbb.app/setup`. Er bereitet eine HTTP-Quelle vor. Scanne den temporären QR-Code oder gib den sechsstelligen Code auf dem iPhone ein und bestätige die Verbindung. Der Agent speichert den privaten Link und sendet eine Testnachricht. Für Apps und Automatisierungen verwende „App oder Automatisierung verbinden“ auf dem iPhone.
+Gib deinem Coding-Agenten die Anweisung `bbbbb.app/setup`. Er bereitet eine HTTP-Quelle vor. Scanne den temporären QR-Code oder gib den sechsstelligen Code auf dem iPhone ein und bestätige die Verbindung. Der Agent speichert den privaten Link und sendet eine Testnachricht.
 
 Nach der Einrichtung kannst du direkt über die gespeicherte Variable `BBBBB_SOURCE_URL` senden. Der Sender wählt die Kategorie: Handlungsbedarf, wenn eine Antwort nötig ist, sonst Aktivitäten. Quellen-URLs gehören nicht in Prompts oder Logs.
 

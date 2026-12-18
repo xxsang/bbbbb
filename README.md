@@ -27,9 +27,9 @@ bbbbb (“B-five”) also accepts updates from builds, scripts, and web services
 
 To connect your coding agent, tell it:
 
-> Set up bbbbb at bbbbb.app/setup.
+> bbbbb.app/setup
 
-Then approve the connection on your iPhone with a temporary QR code or six-digit code.
+On iPhone, open **Sources → Add Source**. Scan the small QR image in your agent or enter the six-digit code. Confirm the Source name within 10 minutes.
 
 Catch up after missed notifications:
 
@@ -45,12 +45,12 @@ The app now supports seven languages, with improvements to history saves and CSV
 
 ### HTTP, no CLI required
 
-The agent setup above saves an HTTP Source and sends a test message. For other tools, use **Connect an app or automation** on iPhone.
+The first alert confirms pairing. For services, follow the [backend guide](https://bbbbb.app/docs/connect-services.md).
 
 Send through your stored `BBBBB_SOURCE_URL`:
 
 ```sh
-curl -X POST "$BBBBB_SOURCE_URL"
+printf 'url = "%s"\n' "$BBBBB_SOURCE_URL" | curl -qfs --config - -X POST -o /dev/null
 ```
 
 Senders choose the category: Attention may need a response; otherwise use Activity. Keep Source URLs out of prompts and logs.

@@ -5,8 +5,8 @@ Choose **HTTP** for coding agents, scripts, webhooks, and services. Install the 
 ## Connect a coding agent
 
 1. Open bbbbb on iPhone and create the private inbox.
-2. Tell the agent: `Set up bbbbb at bbbbb.app/setup`.
-3. Approve its temporary QR code or six-digit fallback on iPhone.
+2. Tell the agent: `bbbbb.app/setup`.
+3. Approve its six-digit code or QR code on iPhone.
 4. Wait for the accepted setup test. The helper stores the private link in Keychain.
 
 The agent can call that HTTP Source directly. No CLI or helper is required.
@@ -36,7 +36,7 @@ If npm is unavailable, use a verified [GitHub Release](https://github.com/xxsang
 
 ## HTTP — store the URL in Keychain
 
-1. Use the coding-agent setup above, or choose **Connect an app or automation** in the app to create a manual HTTP Source.
+1. Use the coding-agent setup above, or follow the [backend guide](https://bbbbb.app/docs/connect-services.md) and enter the code in **Sources → Add Source**.
 2. Run:
 
    ```sh
@@ -49,7 +49,7 @@ If npm is unavailable, use a verified [GitHub Release](https://github.com/xxsang
    ```sh
    BBBBB_SOURCE_URL="$(security find-generic-password -a "$USER" -s bbbbb-http-source -w)"
    export BBBBB_SOURCE_URL
-   curl -fsS -X POST "$BBBBB_SOURCE_URL"
+   printf 'url = "%s"\n' "$BBBBB_SOURCE_URL" | curl -qfs --config - -X POST -o /dev/null
    unset BBBBB_SOURCE_URL
    ```
 

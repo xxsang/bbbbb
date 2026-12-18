@@ -35,6 +35,7 @@ Usage:
   bbbbb --help
   bbbbb --version
   bbbbb setup-http --name <source-name> [--store auto|file|keychain|secret-service|manual]
+  bbbbb setup-http [--name <source-name>] --stdin <command> [args...]
   bbbbb setup --name <source-name> [--relay <https-or-local-url>] [--qr-size large|compact]
   bbbbb check
   bbbbb send [--category <attention|activity>] [options]
@@ -111,7 +112,14 @@ function parseHttpSetup(args: readonly string[]): {
   sourceName: string;
   qrSize: "compact" | "large";
   store: HttpSourceStoreKind;
+  command: readonly string[];
 } | undefined {
+  const split = args.indexOf("--stdin");
+  const command = split < 0 ? [] : args.slice(split + 1);
+  if (split >= 0) {
+    args = args.slice(0, split);
+    if (!command[0] || command[0].startsWith("--") || args.includes("--store")) return undefined;
+  }
   const values = new Map<string, string>();
   for (let index = 0; index < args.length; index += 2) {
     const flag = args[index];
@@ -120,7 +128,7 @@ function parseHttpSetup(args: readonly string[]): {
     values.set(flag, value);
   }
   const relay = values.get("--relay") ?? DEFAULT_RELAY_URL;
-  const sourceName = values.get("--name");
+  const sourceName = values.get("--name") ?? (command.length ? "Backend alerts" : undefined);
   const qrSize = values.get("--qr-size") ?? "large";
   const localStore = values.get("--store") ?? "auto";
   if (
@@ -129,6 +137,7 @@ function parseHttpSetup(args: readonly string[]): {
     !["auto", "file", "keychain", "secret-service", "manual"].includes(localStore)
   ) return undefined;
   return {
+    command,
     relay,
     sourceName,
     qrSize,

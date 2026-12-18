@@ -20,7 +20,7 @@ O app terá inglês, chinês simplificado, espanhol, japonês, alemão, francês
 
 ## Comece aqui
 
-Peça ao agente de programação: `Set up bbbbb at bbbbb.app/setup`. Ele prepara uma fonte HTTP. Escaneie o QR code temporário ou digite o código de seis dígitos no iPhone e aprove a conexão. O agente salva o link privado e envia uma mensagem de teste. Para apps e automações, use “Conectar um app ou automação” no iPhone.
+Peça ao agente de programação: `bbbbb.app/setup`. Ele prepara uma fonte HTTP. Escaneie o QR code temporário ou digite o código de seis dígitos no iPhone e aprove a conexão. O agente salva o link privado e envia uma mensagem de teste.
 
 Depois de configurar, envie diretamente com a variável `BBBBB_SOURCE_URL` salva. O emissor escolhe a categoria: Pendências quando precisar de uma resposta; caso contrário, Atividade. Não coloque URLs de fontes em prompts ou logs.
 

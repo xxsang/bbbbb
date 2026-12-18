@@ -5,22 +5,20 @@ Use HTTP for coding agents, webhooks, services, automation, scripts, or any tool
 ## Coding agent
 
 1. Open bbbbb on iPhone and create the private inbox.
-2. Tell the agent: `Set up bbbbb at bbbbb.app/setup`.
-3. Approve its temporary QR code or six-digit fallback on iPhone.
+2. Tell the agent: `bbbbb.app/setup`.
+3. In **Sources → Add Source**, scan the small QR image in your agent or enter the six-digit code. Check the Source name and approve within 10 minutes. If Python 3 or local image display is unavailable, use the code.
 4. Wait for the accepted setup test. The temporary helper chooses a generic Source label and stores the private link in supported private storage.
 
 No permanent CLI or phone-to-computer credential copying is required. The optional CLI is offered only after the HTTP setup test succeeds.
 
 ## App or automation
 
-1. In bbbbb, choose **Sources → Add Source → Connect an app or automation**.
-2. Name the Source and wait for **1 · Setup complete**.
-3. Use the eye, **Copy private link**, or **Share private link** to place it in:
-   - [macOS Keychain](MACOS.md#http--store-the-url-in-keychain)
-   - [Linux secret storage](LINUX.md#http--secret-service)
-   - [Windows DPAPI](WINDOWS.md#2-store-it-with-windows-dpapi)
-   - a service webhook field, configuration, secret store, database, or code
-4. Send one real update, then confirm **2 · First real update received**.
+1. Connect the service using the [backend guide](https://bbbbb.app/docs/connect-services.md).
+2. Run `sh bootstrap.sh --stdin sh configure.sh` with your trusted configuration script.
+3. In **Sources → Add Source**, enter the six-digit code or scan the QR code. Approve within 10 minutes.
+4. The first alert, **Backend alerts connected**, confirms pairing. The script receives the private link on stdin as one line. Test each service separately.
+
+Use curl with `--config -` so the credential stays out of arguments, logs and chat.
 
 The storage choice is yours, including config, database, or code. Anyone who reads the URL can send to that Source; replace it after unintended exposure.
 
@@ -29,13 +27,13 @@ The storage choice is yours, including config, database, or code. Anyone who rea
 An empty request creates a neutral `Activity · Update` event:
 
 ```sh
-curl -fsS -X POST "$BBBBB_SOURCE_URL"
+printf 'url = "%s"\n' "$BBBBB_SOURCE_URL" | curl -qfs --config - -X POST -o /dev/null
 ```
 
 Form fields create a readable update:
 
 ```sh
-curl -fsS -X POST "$BBBBB_SOURCE_URL" \
+printf 'url = "%s"\n' "$BBBBB_SOURCE_URL" | curl -qfs --config - -X POST -o /dev/null \
   --data-urlencode "category=activity" \
   --data-urlencode "label=Started" \
   --data-urlencode "work=Nightly backup" \
@@ -48,7 +46,7 @@ Categories are `activity` and `attention`; labels are user-defined.
 
 Keep the credential outside the conversation:
 
-1. Tell the agent `Set up bbbbb at bbbbb.app/setup` and approve its temporary code on iPhone.
+1. Tell the agent `bbbbb.app/setup` and approve its temporary code on iPhone.
 2. The helper stores `BBBBB_SOURCE_URL` outside the conversation and sends a setup test.
 3. Never paste the exact link into the prompt or logs.
 4. For later tasks, copy this prompt:
@@ -56,7 +54,7 @@ Keep the credential outside the conversation:
 > Use `BBBBB_SOURCE_URL` without printing or sharing it. Notify me when the task finishes. Send Attention only if I need to act. No progress updates.
 
 ```sh
-curl -fsS -X POST "$BBBBB_SOURCE_URL"
+printf 'url = "%s"\n' "$BBBBB_SOURCE_URL" | curl -qfs --config - -X POST -o /dev/null
 ```
 
 No helper, skill, or CLI is required. This is prompt hygiene, not process isolation: an unrestricted shell agent can inspect its environment. Use a restricted injector or isolated sender for a stronger boundary.

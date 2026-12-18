@@ -147,13 +147,14 @@ export async function buildCliDistributions({ root = process.cwd(), outputDirect
   await mkdir(output, { recursive: true });
   const bunVersion = (await execFileAsync("bun", ["--version"])).stdout.trim();
   if (compile === defaultCompile && bunVersion !== BUN_VERSION) throw new Error(`Bun ${BUN_VERSION} is required; found ${bunVersion}`);
-  const [license, notices, bunLicense, readme, skill, skillMetadata, httpHelper] = await Promise.all([
+  const [license, notices, bunLicense, readme, skill, skillMetadata, cliGuide, httpHelper] = await Promise.all([
     readFile(join(resolvedRoot, "LICENSE")),
     readFile(join(resolvedRoot, "THIRD_PARTY_NOTICES.md")),
     readFile(join(resolvedRoot, "distribution", "cli", "BUN-LICENSE.md")),
     readFile(join(resolvedRoot, "distribution", "cli", "README.md")),
     readFile(join(resolvedRoot, "skills", "bbbbb-notify", "SKILL.md")),
     readFile(join(resolvedRoot, "skills", "bbbbb-notify", "agents", "openai.yaml")),
+    readFile(join(resolvedRoot, "skills", "bbbbb-notify", "references", "cli.md")),
     readFile(join(resolvedRoot, "skills", "bbbbb-notify", "scripts", "send-http.sh")),
   ]);
   const artifacts = [];
@@ -176,6 +177,7 @@ export async function buildCliDistributions({ root = process.cwd(), outputDirect
       { name: `${archiveRoot}/completion-inbox`, mode: 0o777, type: "symlink", linkname: "bbbbb", content: Buffer.alloc(0) },
       { name: `${archiveRoot}/skills/bbbbb-notify/SKILL.md`, mode: 0o644, content: skill },
       { name: `${archiveRoot}/skills/bbbbb-notify/agents/openai.yaml`, mode: 0o644, content: skillMetadata },
+      { name: `${archiveRoot}/skills/bbbbb-notify/references/cli.md`, mode: 0o644, content: cliGuide },
       { name: `${archiveRoot}/skills/bbbbb-notify/scripts/send-http.sh`, mode: 0o755, content: httpHelper },
     ]);
     await writeFile(join(output, archiveName), archive);

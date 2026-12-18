@@ -66,7 +66,7 @@ if [ -z "$source_url" ] && { [ "$store" = auto ] || [ "$store" = file ]; }; then
   if [ -L "$source_file" ] || [ ! -f "$source_file" ]; then
     [ "$store" = auto ] || printf '%s\n' 'The bbbbb HTTP Source owner-only file was not found or is not a regular file.' >&2
   else
-    mode=$(stat -f %Lp "$source_file" 2>/dev/null || stat -c %a "$source_file" 2>/dev/null || true)
+    mode=$(stat -c %a "$source_file" 2>/dev/null || stat -f %Lp "$source_file" 2>/dev/null || true)
     if [ "$mode" != 600 ]; then
       printf '%s\n' 'The bbbbb HTTP Source file must have mode 0600.' >&2
       exit 1
@@ -85,11 +85,17 @@ set -- --data-urlencode "category=$category" --data-urlencode "label=$label"
 [ -z "$work" ] || set -- "$@" --data-urlencode "work=$work"
 [ -z "$message" ] || set -- "$@" --data-urlencode "message=$message"
 
-curl --fail --silent --show-error \
-  --connect-timeout 5 \
-  --max-time 20 \
-  --output /dev/null \
-  --request POST \
-  "$@" \
-  "$source_url"
-printf '%s\n' 'Accepted.'
+# Keep the credential out of argv and reject curl config delimiters.
+case "$source_url" in
+  *[![:graph:]]*|*'"'*|*'\'*) exit 2 ;;
+esac
+status=0
+http=$(printf 'url = "%s"\n' "$source_url" |
+  curl -q --silent --globoff --config - --connect-timeout 5 --max-time 20 \
+    --output /dev/null --write-out '%{http_code}' --request POST "$@") || status=$?
+[ "$status" = 0 ] || exit "$status"
+case "$http" in
+  2??) printf '%s\n' 'Accepted.' ;;
+  401|403|404|410) exit 22 ;;
+  *) printf '%s\n' 'HTTP update was not accepted.' >&2; exit 1 ;;
+esac

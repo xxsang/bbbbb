@@ -1,6 +1,8 @@
+import { vendorEvent } from "../src/v2/vendor-event.js";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
+import QRCode from "qrcode";
 import {
   generateProtocolV2KeyPair,
   openProtocolV2Envelope,
@@ -334,6 +336,29 @@ async function createSource(value: Awaited<ReturnType<typeof harness>>) {
   return { ...result, session };
 }
 
+test("terminal QR is opt-in and encodes the same Add Source claim", async () => {
+  const { request } = await harness();
+  for (const terminal of [false, true]) {
+    const response = await request("/v2/add-source/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(terminal ? { "x-bbbbb-qr": "terminal" } : {}) },
+      body: JSON.stringify({ sourceName: "Coding agent" }),
+    });
+    assert.equal(response.status, 201);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const session = await response.json() as { claimURL: string; terminalQR?: string };
+    if (!terminal) {
+      assert.equal(session.terminalQR, undefined);
+      continue;
+    }
+    const { size, data } = QRCode.create(session.claimURL).modules;
+    const rows = session.terminalQR!.split("\n");
+    assert.equal(rows.length, size + 8);
+    const modules = rows.slice(4, -4).map(row => row.slice(8, -8)).join("");
+    assert.equal(modules, Array.from(data, bit => bit ? "██" : "  ").join(""));
+  }
+});
+
 test("five-minute session claims, approves, and issues one hash-only HTTP Source URL", async () => {
   const value = await harness();
   const created = await createSource(value);
@@ -343,7 +368,7 @@ test("five-minute session claims, approves, and issues one hash-only HTTP Source
   assert.equal(raw.includes(credential), false);
   assert.equal(value.logs.some((entry) => JSON.stringify(entry).includes(credential)), false);
   const second = await value.request(`/v2/add-source/sessions/${created.session.sessionId}`, { headers: { authorization: `Bearer ${created.session.setupSecret}` } });
-  assert.deepEqual(await second.json(), { version: 2, state: "consumed", expiresAt: "2026-07-19T08:05:00.000Z" });
+  assert.deepEqual(await second.json(), { version: 2, state: "consumed", expiresAt: "2026-07-19T08:10:00.000Z" });
 });
 
 test("iPhone approval can revise the requested Source name before credential collection", async () => {
@@ -474,7 +499,7 @@ test("failed, expired, cancelled, replayed, and rate-limited requests never reve
   assert.equal(cancelledApproval.headers.get("x-bbbbb-source-id"), null);
 
   const expired = await create("Expired approval");
-  value.setNow(Date.parse("2026-07-19T08:05:00.001Z"));
+  value.setNow(Date.parse("2026-07-19T08:10:00.001Z"));
   const expiredApproval = await value.request(`/v2/add-source/sessions/${expired.sessionId}/approve`, {
     method: "POST",
     headers: {
@@ -919,10 +944,10 @@ test("expired sessions, invalid fields, oversized bodies, and disabled Sources u
   const value = await harness();
   const sessionResponse = await value.request("/v2/add-source/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sourceName: "MacBook builds" }) });
   const session = await sessionResponse.json() as { sessionId: string; setupSecret: string };
-  value.setNow(Date.parse("2026-07-19T08:05:00.001Z"));
+  value.setNow(Date.parse("2026-07-19T08:10:00.001Z"));
   assert.equal((await value.request(`/v2/add-source/sessions/${session.sessionId}`, { headers: { authorization: `Bearer ${session.setupSecret}` } })).status, 404);
 
-  value.setNow(Date.parse("2026-07-19T08:06:00Z"));
+  value.setNow(Date.parse("2026-07-19T08:11:00Z"));
   const created = await createSource(value);
   const url = new URL(created.sourceURL);
   const invalid = await value.request(url.pathname + url.search, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ source: "spoof", category: "activity" }) });
@@ -978,7 +1003,9 @@ test("Add Source code limits cover multiple IPs for one Inbox and reset next min
   assert.equal((await request("192.0.2.100")).status, 429);
   value.setNow(Date.parse("2026-07-19T08:01:00Z"));
   assert.equal((await request("192.0.2.100")).status, 200);
-  value.setNow(Date.parse("2026-07-19T08:05:00Z"));
+  value.setNow(Date.parse("2026-07-19T08:09:59Z"));
+  assert.equal((await request("192.0.2.100")).status, 200);
+  value.setNow(Date.parse("2026-07-19T08:10:00Z"));
   assert.equal((await request("192.0.2.100")).status, 404);
 });
 
@@ -1019,4 +1046,124 @@ test("a request paused after authorization cannot admit an event after Source re
     assert.equal(value.store.usage.get(inboxId)?.size ?? 0, 0, action);
     assert.equal(value.notifications.length, 0, action);
   }
+});
+
+test("App Store Connect pings send one Activity per event ID with the optional app label", async () => {
+  const value = await harness();
+  const url = new URL((await createSource(value)).sourceURL);
+  url.searchParams.set("from", "apple");
+  const ping = (id: string) => value.request(url.pathname + url.search, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ data: { type: "webhookPings", id } }),
+  });
+  const id = randomUUID();
+  url.searchParams.set("app", "Moon Snail");
+  assert.equal((await ping(id)).status, 202);
+  url.searchParams.delete("app");
+  assert.equal((await (await ping(id)).json() as { duplicate: boolean }).duplicate, true);
+  assert.equal((await ping(randomUUID())).status, 202);
+  await Promise.all(value.deferred);
+  assert.equal(value.notifications.length, 2);
+  const history = await value.request(`/v2/inboxes/${inboxId}/events`, { headers: { authorization: `Bearer ${readCredential}` } });
+  const { events } = await history.json() as { events: ProtocolV2Envelope[] };
+  const decoded = await Promise.all(events.map(item => openProtocolV2Envelope(item, value.keys.privateKey)));
+  assert.deepEqual(decoded.map(e => [e.label, e.work, e.category, e.message]), [
+    ["App Store Connect", "Moon Snail", "activity", "Webhook connected. App Store Connect updates will arrive here."],
+    ["App Store Connect", undefined, "activity", "Webhook connected. App Store Connect updates will arrive here."],
+  ]);
+});
+
+test("vendor alerts seal only mapped fields, deduplicate retries and keep recoveries distinct", async () => {
+  const value = await harness();
+  const url = new URL((await createSource(value)).sourceURL);
+  const send = (from: string, payload: object) => value.request(url.pathname + url.search + "&from=" + from, {
+    method: "POST", headers: { "content-type": "application/json", "idempotency-key": randomUUID() },
+    body: JSON.stringify({ ...payload, text: "private text", email: "private@example.com" }),
+  });
+  const apple = (id: string) => ({ data: { id, type: "appStoreVersionAppVersionStateUpdated",
+    attributes: { newValue: id, user: "private user" } } });
+  const cases = [
+    ["WAITING_FOR_REVIEW", "activity", "Submitted for review. Apple will pick it up soon."],
+    ["IN_REVIEW", "activity", "App Review has started on this version."],
+    ["REJECTED", "attention", "App Review rejected this version. Read Apple's notes in App Store Connect, then reply or resubmit."],
+    ["METADATA_REJECTED", "attention", "App Review rejected the store listing. Fix the metadata in App Store Connect and resubmit. No new build needed."],
+    ["INVALID_BINARY", "attention", "Apple marked the uploaded build as invalid. Check the email from Apple, fix the issue and upload a new build."],
+    ["WAITING_FOR_EXPORT_COMPLIANCE", "attention", "Review is on hold until you answer the export compliance questions in App Store Connect."],
+    ["PENDING_DEVELOPER_RELEASE", "attention", "Approved. Release this version in App Store Connect when you are ready."],
+    ["READY_FOR_DISTRIBUTION", "activity", "Approved and released. This version is live on the App Store."],
+  ] as const;
+  const app = "apple&app=Moon%20蝸";
+  for (const [state] of cases) assert.equal((await send(app, apple(state))).status, 202);
+  const duplicate = async (from: string, payload: object) => {
+    const result = await send(from, payload);
+    assert.equal((await result.json() as { duplicate: boolean }).duplicate, true);
+  };
+  await duplicate(app, apple("REJECTED"));
+  await send("apple", { data: { id: "upload", type: "buildUploadStateUpdated", attributes: { newState: "COMPLETE" } } });
+  await send("apple", { data: { id: "failed", type: "buildUploadStateUpdated", attributes: { newState: "FAILED" } } });
+  const cf = "cloudflare&failure_policy=deploy&success_policy=release";
+  const start = { name: "Site", alert_correlation_id: "incident", alert_event: "ALERT_STATE_EVENT_START", ts: 123 };
+  await send(cf, start);
+  await duplicate(cf, { ...start, data: { user: "private" } });
+  await send(cf, { ...start, alert_event: "ALERT_STATE_EVENT_END" });
+  const failure = { policy_id: "deploy", policy_name: "API" };
+  await send(cf, failure);
+  await duplicate(cf, failure);
+  await send(cf, { name: "private@example.com", policy_name: "Site", policy_id: "release",
+    alert_event: "ALERT_STATE_EVENT_START", data: { branch: "private", message: "private" } });
+  await send(cf, { name: "測".repeat(67) });
+  await Promise.all(value.deferred);
+  const history = await value.request(`/v2/inboxes/${inboxId}/events`, { headers: { authorization: `Bearer ${readCredential}` } });
+  const { events } = await history.json() as { events: ProtocolV2Envelope[] };
+  const decoded = await Promise.all(events.map(item => openProtocolV2Envelope(item, value.keys.privateKey)));
+  assert.equal(value.notifications.length, 15);
+  assert.doesNotMatch(JSON.stringify([decoded, events, value.logs]), /private/);
+  assert.deepEqual(decoded.map(e => [e.label, e.work, e.category, e.message]), [
+    ...cases.map(([, category, message]) => ["App Store Connect", "Moon 蝸", category, message]),
+    ["App Store Connect", undefined, "activity", "A new build finished processing. It is ready for TestFlight and submission."],
+    ["App Store Connect", undefined, "attention", "A build failed processing. Check App Store Connect for the reason and upload again."],
+    ["Cloudflare", "Site", "attention", "A Cloudflare alert started. Open the dashboard for details."],
+    ["Cloudflare", "Site", "activity", "The Cloudflare alert has ended."],
+    ["Cloudflare", "API", "attention", "The deploy failed. Open the Cloudflare dashboard to see the build log."],
+    ["Cloudflare", "Site", "activity", "The deploy finished."],
+    ["Cloudflare", undefined, "activity", "Cloudflare sent a notification. Open the dashboard for details."],
+  ]);
+});
+
+test("Cloudflare omits missing or unsafe work and never reads free text for deploy metadata", () => {
+  const params = new URLSearchParams("from=cloudflare&failure_policy=deploy");
+  for (const name of [undefined, null, 123, "123456", "First Last", "user@example.org", "Site\n",
+    "a".repeat(64), "a1234567-1234-1234-1234-123456789012"]) {
+    const event = { name, policy_id: "deploy", text: "production on private", data: { actor: "private" } };
+    assert.deepEqual(vendorEvent(params, JSON.stringify(event))?.input, {
+      category: "attention", label: "Cloudflare", work: undefined,
+      message: "The deploy failed. Open the Cloudflare dashboard to see the build log.",
+    });
+  }
+  const recovery = { policy_id: "deploy", alert_event: "ALERT_STATE_EVENT_END" };
+  assert.equal(vendorEvent(params, JSON.stringify(recovery))?.input.category, "activity");
+});
+
+test("Cloudflare prefers the owner's project label from the Source URL", () => {
+  const params = new URLSearchParams("from=cloudflare&failure_policy=deploy&success_policy=ok&project=bbbbb.app site");
+  assert.equal(vendorEvent(params, JSON.stringify({ name: "First Last", policy_id: "ok" }))?.input.work, "bbbbb.app site");
+  assert.equal(vendorEvent(params, JSON.stringify({ policy_id: "ok" }))?.input.message, "The deploy finished.");
+  assert.throws(() => vendorEvent(new URLSearchParams("from=cloudflare&project=a@b"), "{}"), TypeError);
+});
+
+test("vendor routing requires a Source key and skips unmapped Apple events", async () => {
+  const value = await harness();
+  const url = new URL((await createSource(value)).sourceURL);
+  const post = (query: string, key = url.searchParams.get("key")) => value.request(url.pathname + "?" + query, {
+    method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" },
+    body: JSON.stringify({ data: { id: "event", type: "unknown" } }),
+  });
+  assert.equal((await post("from=apple", "wrong")).status, 401);
+  assert.equal((await post("from=apple")).status, 204);
+  for (const query of ["from=unknown", "from=", "from=apple&app=", "from=apple&app=A%2FB", "from=apple&app=" + "測".repeat(67)]) {
+    assert.equal((await post(query)).status, 400);
+  }
+  assert.equal(value.store.events.get(inboxId)?.size ?? 0, 0);
+  assert.equal(value.notifications.length, 0);
 });

@@ -14,11 +14,11 @@ It stores the Source URL in Keychain, Secret Service, or an owner-only file by d
 
 1. Verify the archive digest against the release `SHA256SUMS` file.
 2. Extract the archive.
-3. Move `bbbbb` to a directory on `PATH`, preserving its executable bit.
+3. Open the extracted directory containing this README and run the commands below. Ensure `$HOME/.local/bin` is on your `PATH`.
 
 ```sh
-tar -xzf bbbbb-v1.1.0-<platform>-<architecture>.tar.gz
-install -m 0755 bbbbb-v1.1.0-<platform>-<architecture>/bbbbb "$HOME/.local/bin/bbbbb"
+mkdir -p "$HOME/.local/bin"
+install -m 0755 ./bbbbb "$HOME/.local/bin/bbbbb"
 bbbbb --version
 ```
 

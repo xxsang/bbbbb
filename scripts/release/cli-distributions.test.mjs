@@ -38,6 +38,7 @@ test("distribution build is deterministic and covers the exact V1 matrix", async
       "/bbbbb",
       "/skills/bbbbb-notify/SKILL.md",
       "/skills/bbbbb-notify/agents/openai.yaml",
+      "/skills/bbbbb-notify/references/cli.md",
       "/skills/bbbbb-notify/scripts/send-http.sh",
     ]) assert.match(entries, new RegExp(`${required.replaceAll("/", "\\/")}$`, "mu"));
   }

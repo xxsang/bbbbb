@@ -20,7 +20,7 @@ L’app sera disponible en anglais, chinois simplifié, espagnol, japonais, alle
 
 ## Démarrage rapide
 
-Donnez cette instruction à votre agent : `Set up bbbbb at bbbbb.app/setup`. Il prépare une source HTTP. Scannez le QR code temporaire ou saisissez le code à six chiffres sur l’iPhone, puis approuvez la connexion. L’agent enregistre le lien privé et envoie un message de test. Pour les apps et automatisations, utilisez « Connecter une app ou une automatisation » sur l’iPhone.
+Donnez cette instruction à votre agent : `bbbbb.app/setup`. Il prépare une source HTTP. Scannez le QR code temporaire ou saisissez le code à six chiffres sur l’iPhone, puis approuvez la connexion. L’agent enregistre le lien privé et envoie un message de test.
 
 Après la configuration, envoyez directement avec la variable `BBBBB_SOURCE_URL` enregistrée. L’émetteur choisit la catégorie : À traiter si une réponse est nécessaire, sinon Activité. Gardez les URL de source hors des prompts et des journaux.
 

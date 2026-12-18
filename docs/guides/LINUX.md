@@ -5,11 +5,11 @@ Choose **HTTP** for coding agents, SSH hosts, scripts, webhooks, and services. I
 ## Connect a coding agent
 
 1. Open bbbbb on iPhone and create the private inbox.
-2. Tell the agent: `Set up bbbbb at bbbbb.app/setup`.
-3. Approve its temporary QR code or six-digit fallback on iPhone.
+2. Tell the agent: `bbbbb.app/setup`.
+3. Approve its six-digit code or QR code on iPhone.
 4. Wait for the accepted setup test. The helper stores the private link in Secret Service or an owner-only file.
 
-The agent can call that HTTP Source directly. No CLI or helper is required. For a headless server, choose **Connect an app or automation** in the app to create a manual HTTP Source, then place its private link through your existing secure channel.
+The agent can call that HTTP Source directly. No CLI or helper is required. For a headless server, follow the [backend guide](https://bbbbb.app/docs/connect-services.md) and enter the code in **Sources → Add Source**.
 
 ## CLI — optional command wrapper
 
@@ -42,8 +42,9 @@ unset BBBBB_SOURCE_URL
 Send a test:
 
 ```sh
-BBBBB_SOURCE_URL="$(secret-tool lookup application bbbbb source http)" \
-  sh -c 'curl -fsS -X POST "$BBBBB_SOURCE_URL"'
+BBBBB_SOURCE_URL="$(secret-tool lookup application bbbbb source http)"
+printf 'url = "%s"\n' "$BBBBB_SOURCE_URL" | curl -qfs --config - -X POST -o /dev/null
+unset BBBBB_SOURCE_URL
 ```
 
 ## HTTP — headless fallback
@@ -61,8 +62,9 @@ unset BBBBB_SOURCE_URL
 Load it only for the sender process:
 
 ```sh
-BBBBB_SOURCE_URL="$(cat ~/.config/bbbbb/http-source-url)" \
-  sh -c 'curl -fsS -X POST "$BBBBB_SOURCE_URL"'
+BBBBB_SOURCE_URL="$(cat ~/.config/bbbbb/http-source-url)"
+printf 'url = "%s"\n' "$BBBBB_SOURCE_URL" | curl -qfs --config - -X POST -o /dev/null
+unset BBBBB_SOURCE_URL
 ```
 
 Avoid shell startup files and agent prompts by default. Manual mode may place the URL in config or code when that is the owner's deliberate choice.
@@ -73,4 +75,4 @@ Inject `BBBBB_SOURCE_URL` only into the agent process. Never paste the exact URL
 
 > Use `BBBBB_SOURCE_URL` without printing or sharing it. Notify me when the task finishes. Send Attention only if I need to act. No progress updates.
 
-No helper or skill is required. For SSH, place a manual **Connect an app or automation** Source through your existing secret channel, or wrap `ssh` locally with the CLI.
+No helper or skill is required. For SSH, provide the HTTP Source through your existing secret channel, or wrap `ssh` locally with the CLI.
