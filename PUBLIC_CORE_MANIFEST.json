@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "treeSha256": "1e24f28044175dbbe658ffd04c40b9e77046263d5f2a89e65c155f3ecb54de41",
+  "treeSha256": "38ee33eedae3da1ebb3a9ff66b54798db659c211c02e635fd6c984b5b6a962f5",
   "files": [
     {
       "path": ".github/workflows/ci.yml",
@@ -268,7 +268,7 @@
     },
     {
       "path": "release/version.json",
-      "sha256": "6022410c2bf083cb42d337173d389469a024e94fa66b927029ece4a9fc16c478"
+      "sha256": "4fc1a98845431017c0d204404cbe0becf973e4f1fd2be4c70db7276379480d96"
     },
     {
       "path": "scripts/check-public-core.sh",
@@ -280,7 +280,7 @@
     },
     {
       "path": "scripts/documentation-contracts.mjs",
-      "sha256": "0325c4958d14fad3f53a94af247985c0f394c15e5045ce735c0e6436a12e1d02"
+      "sha256": "ebf142f2406744580a56bdf712d2c6e614521c64794fe365ddb96d5159e25228"
     },
     {
       "path": "scripts/install-bbbbb-notify-skill.sh",

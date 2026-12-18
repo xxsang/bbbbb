@@ -68,7 +68,7 @@ export async function validateMarkdownLinksAndAnchors(root, paths) {
       const raw = match[1];
       if (/^(?:https?:|mailto:)/u.test(raw)) continue;
       const [href, anchor] = raw.split("#", 2);
-      const target = resolve(dirname(sourcePath), href || relativePath);
+      const target = href ? resolve(dirname(sourcePath), href) : sourcePath;
       try { await access(target); } catch { throw new Error(`${relativePath} has a broken relative link: ${raw}`); }
       if (anchor && (await stat(target)).isFile() && !(await anchorsFor(target)).has(githubAnchor(anchor))) {
         throw new Error(`${relativePath} has a broken markdown anchor: ${raw}`);
