@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "treeSha256": "6a435c51a27b27b9ea97adb59ce77293c140723f2f91cc920298de6392ebbb55",
+  "treeSha256": "1e24f28044175dbbe658ffd04c40b9e77046263d5f2a89e65c155f3ecb54de41",
   "files": [
     {
       "path": ".github/workflows/ci.yml",
@@ -112,7 +112,7 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "f7f3e419e14557aa7059343f87ff79a3b771ed44be898155a096bdad66ebc5a8"
+      "sha256": "5b49dc78f4945a5d34e379ccb2a2993d4507ef4fb20061307bee7220f97aa1cc"
     },
     {
       "path": "package.json",
@@ -552,7 +552,7 @@
     },
     {
       "path": "THIRD_PARTY_INVENTORY.json",
-      "sha256": "9b1bcc13164618e2b581ed6a27b7818e3d22285f3c8acd62fa0428c7069c480d"
+      "sha256": "9aad547bf75377617d13410e1b5185c9be7e8fa5b57de3476afa622b57e49d6c"
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",

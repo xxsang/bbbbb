@@ -68,7 +68,7 @@
     { "package": "require-directory@2.1.1", "license": "MIT" },
     { "package": "require-main-filename@2.0.0", "license": "ISC" },
     { "package": "safe-buffer@5.2.1", "license": "MIT" },
-    { "package": "semver@7.8.5", "license": "ISC" },
+    { "package": "semver@7.8.6", "license": "ISC" },
     { "package": "set-blocking@2.0.0", "license": "ISC" },
     { "package": "string-width@4.2.3", "license": "MIT" },
     { "package": "strip-ansi@6.0.1", "license": "MIT" },
